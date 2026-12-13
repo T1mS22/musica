@@ -15,6 +15,11 @@ export default defineConfig({
       // One instance per game room (see src/worker/room.ts).
       Room: exports.durableObject({ storage: "sqlite" }),
     },
+    // Only this one hostname is added to the t-s.dev zone; all other records stay untouched.
+    domains: ["songquiz.t-s.dev"],
+    // No public *.workers.dev URL: it would expose the account's subdomain.
+    workersDev: false,
+    previewUrls: false,
     observability: { enabled: true },
   },
 });
