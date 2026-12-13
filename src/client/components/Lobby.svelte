@@ -1,0 +1,142 @@
+<script lang="ts">
+  import { CLIP_OPTIONS, ROUND_OPTIONS, type PublicState, type Settings } from "../../shared/protocol";
+  import type { RoomConnection } from "../lib/connection.svelte";
+  import { DIFFICULTY_LABELS, MODE_LABELS } from "../lib/labels";
+  import PlayerList from "./PlayerList.svelte";
+  import SourcePicker from "./SourcePicker.svelte";
+
+  let { game, conn }: { game: PublicState; conn: RoomConnection } = $props();
+
+  const isHost = $derived(game.hostId === conn.playerId);
+  const host = $derived(game.players.find((p) => p.id === game.hostId));
+  const loading = $derived(game.phase === "loading");
+  const editable = $derived(isHost && !loading);
+  let copied = $state(false);
+
+  function update(patch: Partial<Settings>) {
+    conn.send({ type: "updateSettings", settings: { ...game.settings, ...patch } });
+  }
+
+  async function copyLink() {
+    await navigator.clipboard.writeText(location.href);
+    copied = true;
+    setTimeout(() => (copied = false), 1800);
+  }
+</script>
+
+<div class="grid flex-1 gap-5 lg:grid-cols-[minmax(0,20rem)_1fr]">
+  <aside class="flex flex-col gap-5">
+    <section class="card">
+      <p class="label">Freunde einladen</p>
+      <p class="mb-4 text-sm text-white/60">Schick den Link rum, z. B. in euren Discord-Kanal.</p>
+      <button class="btn-secondary flex w-full items-center justify-center gap-2" onclick={copyLink}>
+        {#if copied}
+          <span class="text-emerald-300">✓ Link kopiert</span>
+        {:else}
+          <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" />
+          </svg>
+          Einladungslink kopieren
+        {/if}
+      </button>
+    </section>
+
+    <section class="card">
+      <p class="label">Mitspieler ({game.players.filter((p) => p.connected).length})</p>
+      <PlayerList players={game.players} hostId={game.hostId} meId={conn.playerId} />
+    </section>
+  </aside>
+
+  <section class="card flex flex-col gap-6">
+    <div class="flex items-baseline justify-between gap-4">
+      <h2 class="text-2xl font-bold">Spiel einrichten</h2>
+      {#if !isHost}
+        <span class="text-sm text-white/50">{host?.name ?? "Der Host"} stellt das Spiel ein</span>
+      {/if}
+    </div>
+
+    <SourcePicker source={game.settings.source} {editable} onchange={(source) => update({ source })} />
+
+    <div class="grid gap-6 sm:grid-cols-2">
+      <div>
+        <p class="label">Runden</p>
+        <div class="flex flex-wrap gap-2">
+          {#each ROUND_OPTIONS as n (n)}
+            <button class="chip" class:chip-active={game.settings.rounds === n} disabled={!editable} onclick={() => update({ rounds: n })}>
+              {n}
+            </button>
+          {/each}
+        </div>
+      </div>
+      <div>
+        <p class="label">Cliplänge</p>
+        <div class="flex flex-wrap gap-2">
+          {#each CLIP_OPTIONS as s (s)}
+            <button class="chip" class:chip-active={game.settings.clipSeconds === s} disabled={!editable} onclick={() => update({ clipSeconds: s })}>
+              {s} s
+            </button>
+          {/each}
+        </div>
+      </div>
+      <div>
+        <p class="label">Fragenart</p>
+        <div class="flex flex-wrap gap-2">
+          {#each Object.entries(MODE_LABELS) as [mode, label] (mode)}
+            <button
+              class="chip"
+              class:chip-active={game.settings.questionMode === mode}
+              disabled={!editable}
+              onclick={() => update({ questionMode: mode as Settings["questionMode"] })}
+            >
+              {label}
+            </button>
+          {/each}
+        </div>
+      </div>
+      <div>
+        <p class="label">Schwierigkeit</p>
+        <div class="flex flex-wrap gap-2">
+          {#each Object.entries(DIFFICULTY_LABELS) as [level, { label }] (level)}
+            <button
+              class="chip"
+              class:chip-active={game.settings.difficulty === level}
+              disabled={!editable}
+              onclick={() => update({ difficulty: level as Settings["difficulty"] })}
+            >
+              {label}
+            </button>
+          {/each}
+        </div>
+        <p class="mt-2 text-sm text-white/45">{DIFFICULTY_LABELS[game.settings.difficulty].hint}</p>
+      </div>
+    </div>
+
+    <div class="mt-auto flex flex-col gap-3 border-t border-white/10 pt-5">
+      {#if game.message}
+        <p
+          class="rounded-2xl px-4 py-3 text-sm {game.message.kind === 'error'
+            ? 'bg-rose-500/15 text-rose-200'
+            : 'bg-white/5 text-white/70'}"
+        >
+          {game.message.text}
+        </p>
+      {/if}
+      {#if isHost}
+        <button class="btn-primary py-4 text-lg" disabled={loading || conn.status !== "open"} onclick={() => conn.send({ type: "start" })}>
+          {#if loading}
+            <span class="inline-flex items-center gap-3">
+              <span class="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"></span>
+              Songs werden geladen …
+            </span>
+          {:else}
+            Spiel starten
+          {/if}
+        </button>
+      {:else}
+        <p class="py-3 text-center text-white/60">
+          {loading ? "Songs werden geladen …" : `Warte, bis ${host?.name ?? "der Host"} das Spiel startet …`}
+        </p>
+      {/if}
+    </div>
+  </section>
+</div>

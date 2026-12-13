@@ -1,0 +1,131 @@
+<script lang="ts">
+  import type { PublicState, RoundInfo } from "../../shared/protocol";
+  import { basePoints, streakMultiplier } from "../../shared/scoring";
+  import { player, type ClipStart } from "../lib/audio";
+  import type { RoomConnection } from "../lib/connection.svelte";
+  import { OPTION_STYLES, QUESTION_LABELS } from "../lib/labels";
+  import Equalizer from "./Equalizer.svelte";
+
+  let {
+    game,
+    round,
+    conn,
+    clipStart,
+  }: { game: PublicState; round: RoundInfo; conn: RoomConnection; clipStart: ClipStart | null } = $props();
+
+  const key = $derived(`${round.index}:${round.startAt}`);
+  let picked = $state<{ key: string; choice: number } | null>(null);
+  const myChoice = $derived(picked?.key === key ? picked.choice : null);
+  const me = $derived(game.players.find((p) => p.id === conn.playerId));
+
+  let now = $state(Date.now());
+  $effect(() => {
+    let frame = requestAnimationFrame(function tick() {
+      now = Date.now();
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  const countdown = $derived(Math.ceil((conn.toLocalTime(round.startAt) - now) / 1000));
+  const started = $derived(clipStart !== null);
+  const elapsed = $derived(clipStart ? Math.max(0, now - clipStart.startedAt) : 0);
+  const remaining = $derived(Math.max(0, 1 - elapsed / round.clipMs));
+  const potential = $derived(Math.round(basePoints(elapsed, round.clipMs) * streakMultiplier(me?.streak ?? 0)));
+  const timeUp = $derived(started && elapsed >= round.clipMs);
+
+  function answer(choice: number) {
+    if (!clipStart || myChoice !== null || timeUp) return;
+    picked = { key, choice };
+    conn.send({ type: "answer", round: round.index, choice, elapsedMs: Date.now() - clipStart.startedAt });
+  }
+
+  function onKey(e: KeyboardEvent) {
+    const n = Number(e.key);
+    if (n >= 1 && n <= round.options.length) answer(n - 1);
+  }
+</script>
+
+<svelte:window onkeydown={onKey} />
+
+<div class="flex flex-1 flex-col gap-5">
+  <div class="flex items-center justify-between gap-4">
+    <span class="rounded-xl bg-white/5 px-3 py-1.5 text-sm font-semibold text-white/70">
+      Runde {round.index + 1} / {round.total}
+    </span>
+    {#if (me?.streak ?? 0) >= 2}
+      <span class="animate-pop rounded-xl bg-amber-400/15 px-3 py-1.5 text-sm font-semibold text-amber-200">
+        🔥 {me?.streak}er-Serie
+      </span>
+    {/if}
+  </div>
+
+  <section class="card flex flex-col items-center gap-4 py-8 text-center">
+    {#if !started}
+      {#if countdown > 0}
+        {#key countdown}
+          <span class="animate-pop text-7xl font-black tabular-nums gradient-text">{countdown}</span>
+        {/key}
+        <p class="text-white/60">Gleich geht's los …</p>
+      {:else}
+        <span class="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-pink-400"></span>
+        <p class="text-white/60">Song lädt …</p>
+      {/if}
+    {:else}
+      <Equalizer playing={!timeUp} />
+      <h2 class="text-3xl font-extrabold sm:text-4xl">{QUESTION_LABELS[round.kind]}</h2>
+      {#if clipStart && !clipStart.audible}
+        <button class="btn-secondary text-sm" onclick={() => player.continuePlaying()}>🔇 Ton blockiert – hier klicken</button>
+      {/if}
+    {/if}
+
+    <div class="mt-2 h-3 w-full max-w-xl overflow-hidden rounded-full bg-white/10">
+      <div
+        class="h-full rounded-full bg-gradient-to-r from-pink-500 via-fuchsia-400 to-indigo-400"
+        style="width: {started ? remaining * 100 : 100}%"
+      ></div>
+    </div>
+    <p class="h-5 text-sm text-white/50 tabular-nums">
+      {#if myChoice !== null}
+        Antwort gespeichert – warte auf die anderen …
+      {:else if timeUp}
+        Zeit abgelaufen
+      {:else if started}
+        Noch bis zu <span class="font-semibold text-white">{potential}</span> Punkte
+      {/if}
+    </p>
+  </section>
+
+  <div class="grid gap-3 sm:grid-cols-2">
+    {#each round.options as option, i (i)}
+      {@const style = OPTION_STYLES[i]}
+      <button
+        class="group flex min-h-20 items-center gap-4 rounded-3xl border-2 bg-white/[0.04] p-4 text-left text-lg font-semibold shadow-lg transition
+          {style.ring} {style.glow}
+          {myChoice === i ? 'scale-[1.02] bg-white/15' : ''}
+          {myChoice !== null && myChoice !== i ? 'opacity-35' : ''}
+          {!started || timeUp ? 'opacity-50' : 'hover:-translate-y-0.5 hover:bg-white/10'}"
+        disabled={!started || myChoice !== null || timeUp}
+        onclick={() => answer(i)}
+      >
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-base font-black {style.badge}">
+          {i + 1}
+        </span>
+        <span class="min-w-0 break-words">{option}</span>
+      </button>
+    {/each}
+  </div>
+
+  <div class="flex flex-wrap justify-center gap-2">
+    {#each game.players.filter((p) => p.connected) as p (p.id)}
+      <span
+        class="rounded-full px-3 py-1 text-sm transition {p.answered
+          ? 'bg-emerald-400/15 text-emerald-200'
+          : 'bg-white/5 text-white/50'}"
+      >
+        {p.answered ? "✓" : "…"}
+        {p.name}
+      </span>
+    {/each}
+  </div>
+</div>

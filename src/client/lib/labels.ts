@@ -1,0 +1,35 @@
+import type { Difficulty, QuestionKind, QuestionMode, Source } from "../../shared/protocol";
+
+export const DIFFICULTY_LABELS: Record<Difficulty, { label: string; hint: string }> = {
+  easy: { label: "Leicht", hint: "Große Hits, Clip ab Anfang der Vorschau" },
+  medium: { label: "Mittel", hint: "Bekannte Songs, zufällige Stelle" },
+  hard: { label: "Schwer", hint: "Auch Albumtracks, ähnliche falsche Antworten" },
+};
+
+export const MODE_LABELS: Record<QuestionMode, string> = {
+  mixed: "Gemischt",
+  artist: "Nur Interpret",
+  title: "Nur Titel",
+};
+
+export const QUESTION_LABELS: Record<QuestionKind, string> = {
+  artist: "Wer singt das?",
+  title: "Wie heißt der Song?",
+};
+
+export function sourceLabel(source: Source): string {
+  if (source.kind === "playlist") return `Playlist: ${source.name || source.playlistId}`;
+  return source.name || "Genre";
+}
+
+/** Option colors, inspired by classic quiz shows; index matches keyboard keys 1–4. */
+export const OPTION_STYLES = [
+  { badge: "bg-pink-500", ring: "border-pink-400/60", glow: "hover:shadow-pink-500/20" },
+  { badge: "bg-amber-400 text-black", ring: "border-amber-300/60", glow: "hover:shadow-amber-400/20" },
+  { badge: "bg-emerald-400 text-black", ring: "border-emerald-300/60", glow: "hover:shadow-emerald-400/20" },
+  { badge: "bg-sky-400 text-black", ring: "border-sky-300/60", glow: "hover:shadow-sky-400/20" },
+] as const;
+
+export function formatSeconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+}

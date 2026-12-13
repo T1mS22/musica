@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Outfit Variable", ui-sans-serif, system-ui, sans-serif;
+  --color-ink-950: #0b0820;
+  --color-ink-900: #140f33;
+  --color-ink-800: #1e1748;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply min-h-dvh bg-ink-950 font-sans text-white antialiased;
+    background-image:
+      radial-gradient(60rem 40rem at 10% -10%, rgb(236 72 153 / 0.16), transparent 60%),
+      radial-gradient(50rem 40rem at 110% 10%, rgb(99 102 241 / 0.2), transparent 60%),
+      radial-gradient(40rem 30rem at 50% 120%, rgb(34 211 238 / 0.1), transparent 60%);
+    background-attachment: fixed;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-3xl border border-white/10 bg-white/[0.04] p-5 shadow-2xl shadow-black/30 backdrop-blur-sm sm:p-6;
+  }
+  .btn-primary {
+    @apply rounded-2xl bg-gradient-to-r from-pink-500 to-indigo-500 px-6 py-3 font-semibold text-white shadow-lg shadow-pink-500/20 transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40 disabled:hover:brightness-100;
+  }
+  .btn-secondary {
+    @apply rounded-2xl border border-white/15 bg-white/5 px-5 py-3 font-medium text-white transition hover:bg-white/10 active:scale-[0.98] disabled:opacity-40;
+  }
+  .input {
+    @apply w-full rounded-2xl border border-white/15 bg-black/20 px-4 py-3 text-white placeholder-white/35 outline-none transition focus:border-pink-400/70 focus:ring-2 focus:ring-pink-400/20;
+  }
+  .chip {
+    @apply rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-sm font-medium text-white/80 transition hover:bg-white/10 disabled:cursor-default disabled:hover:bg-white/5;
+  }
+  .chip-active {
+    @apply border-pink-400/70 bg-pink-500/20 text-white;
+  }
+  .label {
+    @apply mb-2 text-xs font-semibold tracking-widest text-white/50 uppercase;
+  }
+  .gradient-text {
+    @apply bg-gradient-to-r from-pink-400 via-fuchsia-300 to-indigo-300 bg-clip-text text-transparent;
+  }
+}
+
+@keyframes eq {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes pop {
+  0% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-pop {
+  animation: pop 0.35s ease-out both;
+}

@@ -1,0 +1,161 @@
+# MusicQuiz – Konzept
+
+Ein kleines, anpassbares Song-Quiz im Browser für zwei (oder ein paar mehr) Leute.
+Ein Clip läuft 15–20 Sekunden, währenddessen beantwortet man Fragen zu Titel und Interpret.
+Wer schneller richtig antwortet, bekommt mehr Punkte.
+
+Stand: 13.12.2026 – Version 1 ist gebaut und lokal getestet
+
+---
+
+## 1. Entscheidungen
+
+| Thema | Entscheidung |
+|---|---|
+| Musikquelle | **Deezer-API**: 30-Sekunden-Vorschauen, ohne API-Key und Login |
+| Ersatzquelle | iTunes Search API, falls bei Deezer eine Vorschau fehlt |
+| Spotify | Nicht als Abspielquelle. Premium ist vorhanden, also später evtl. für den **Playlist-Import** (Entwicklermodus: max. 5 Nutzer, Besitzer braucht Premium) |
+| Standard-Spielmodus | **Remote**: jeder an seinem eigenen Gerät im Browser, nebenbei im Discord-Sprachkanal |
+| Standard-Fragetyp | **Multiple Choice**: Gefragt wird nach Interpret oder Titel, einstellbar: nur Interpret, nur Titel oder gemischt |
+| Domain | `songquiz.t-s.dev` |
+| Punkte | Nach Antwortzeit |
+| Schwierigkeit | Über den Beliebtheitswert `rank` von Deezer, dazu Cliplänge und Startposition |
+| Playlists | Deezer-Genres und -Charts, Deezer-Playlist-Link, später ein eigener Editor |
+| Technik | Svelte 5 + Vite + TypeScript, Tailwind, PartyServer auf Cloudflare Durable Objects, alles als ein Cloudflare Worker (Details in Abschnitt 3) |
+
+---
+
+## 2. Erste Version: Remote-Multiplayer
+
+### Ablauf
+1. **Lobby:** Einer erstellt einen Raum und bekommt einen Link oder Code (z. B. `quiz.example/r/K7QF`). Die anderen öffnen den Link und geben einen Spitznamen ein. Keine Accounts.
+2. **Einstellungen (macht der Host):**
+   - Quelle: Genre / Charts / Deezer-Playlist-Link
+   - Rundenzahl: 5 / 10 / 15 / 20
+   - Cliplänge: 10 / 15 / 20 / 30 s
+   - Schwierigkeit: leicht / mittel / schwer
+   - Fragenart: nur Interpret / nur Titel / **gemischt** (Standard)
+3. **Runde:**
+   - Der Server wählt einen Track aus und schickt allen Clients die Track-ID plus einen Startzeitpunkt („Start in 3 s“).
+   - Jeder Client lädt die Vorschau vor und spielt sie **lokal** ab, zeitgleich mit den anderen. Die Musik läuft nicht über Discord.
+   - Gleichzeitig erscheinen die Antwortmöglichkeiten. Wer geantwortet hat, sieht, dass die anderen noch überlegen („Partnerin hat geantwortet ✓“).
+   - Die Runde endet, wenn alle geantwortet haben oder der Clip zu Ende ist.
+4. **Auflösung:** Richtige Antwort, Albumcover, wer wie viele Punkte bekommen hat, Zwischenstand. Weiter geht es automatisch nach ein paar Sekunden oder per Klick.
+5. **Ende:** Endstand, Highlights („schnellste Antwort: 1,4 s“), Revanche-Knopf.
+
+### Multiple Choice
+- Pro Clip gibt es **eine Frage mit 4 Antworten**. Gefragt wird entweder nach dem **Interpreten** oder nach dem **Titel**.
+- Die Einstellung **Fragenart** legt fest, wonach gefragt wird:
+  - **Nur Interpret:** „Wer singt das?“ mit 4 Interpreten
+  - **Nur Titel:** „Wie heißt der Song?“ mit 4 Titeln (ohne Interpreten, sonst wäre es zu leicht)
+  - **Gemischt** (Standard): pro Runde zufällig Interpret oder Titel, ungefähr halb und halb, höchstens 3-mal dieselbe Art hintereinander
+- Die falschen Antworten sollen nicht zu offensichtlich sein:
+  - **Interpret-Frage:** andere Interpreten aus derselben Quelle (Genre/Playlist) mit ähnlicher Beliebtheit, bei „schwer“ ähnliche Interpreten aus demselben Genre (Deezer `/artist/{id}/related`)
+  - **Titel-Frage:** andere Titel aus derselben Quelle mit ähnlichem `rank`, bei „schwer“ andere Songs **desselben Interpreten** (Deezer `/artist/{id}/top`)
+  - Keine doppelten Antworten, und Titelvarianten werden zusammengefasst („Song (Remastered)“ = „Song“)
+- Bei der Auflösung werden immer Titel **und** Interpret angezeigt, mit Albumcover.
+- Ein Song kommt pro Spiel nur einmal vor. Pro Spiel höchstens 2 Songs vom selben Interpreten.
+
+### Punkte
+- Richtige Antwort: **1000 Punkte**, sinken linear über die Cliplänge auf mindestens **100**.
+- Falsche oder keine Antwort: 0.
+- **Serienbonus:** +10 % pro richtiger Antwort am Stück (höchstens +50 %).
+- Die Antwortzeit wird ab dem lokalen Abspielstart des Clips gemessen. Fair genug für Freunde, gegen Schummeln ist das nicht abgesichert.
+
+### Schwierigkeit
+| Stufe | Track-Auswahl | Clip |
+|---|---|---|
+| leicht | höchster `rank` (Hits) | ab Sekunde 0 der Vorschau |
+| mittel | mittlerer `rank` | zufällige Startposition |
+| schwer | niedriger `rank` (Albumtracks) | zufällige Startposition, kürzerer Clip |
+
+Die `rank`-Grenzen werden relativ zur gewählten Quelle bestimmt, z. B. über Perzentile innerhalb der Playlist.
+
+### Musikquellen
+- **Genre:** Deezer `/genre` → `/genre/{id}/artists` → Top-Tracks der Interpreten, oder passende Playlists zum Genre
+- **Charts:** Deezer `/chart` (auch nach Genre)
+- **Playlist-Link:** Deezer `/playlist/{id}/tracks` (öffentliche Playlists)
+- Tracks ohne Vorschau werden übersprungen.
+
+---
+
+## 3. Technik
+
+### Wichtige Punkte zu Deezer
+- Die API sendet **keine CORS-Freigabe** für den Browser, deshalb laufen die Anfragen über einen kleinen Server-Proxy.
+- Vorschau-Links (`cdnt-preview.dzcdn.net/...mp3?hdnea=exp=...`) **laufen ab**. Gespeichert wird daher nur die Track-ID, der Link wird kurz vor der Runde frisch geholt.
+- Limit: etwa 50 Anfragen pro 5 Sekunden. Antworten zwischenspeichern, z. B. Playlists und Genres.
+
+### Aufbau (entschieden)
+Ein einziges Projekt, ein Deployment, alles auf **Cloudflare Workers**:
+
+```
+Browser (Svelte-App) ──HTTP──▶ Worker ──▶ statische Dateien (gebaute Svelte-App)
+                    │                 └──▶ /api/deezer/*  → Deezer-Proxy (mit Cache)
+                    └──WebSocket──▶ /parties/room/<code> → Durable Object „Room“ (PartyServer)
+```
+
+| Baustein | Wahl | Warum |
+|---|---|---|
+| Frontend | **Svelte 5 + Vite + TypeScript** (ohne SvelteKit) | Leicht zu lernen, wenig Code, eingebaute Übergänge und Animationen. SvelteKit wird nicht gebraucht: Es gibt keine Seiten, die auf dem Server gerendert werden, und so lässt sich der Worker mit dem Durable Object leichter einbinden. |
+| Styling | **Tailwind CSS v4** (`@tailwindcss/vite`) | Schnell zu bauen, einheitlicher Look |
+| Spielserver | **PartyServer** auf **Cloudflare Durable Objects** | Ein Objekt pro Raum hält Spielstand und WebSockets. Der Server ist die einzige Wahrheit: Er wählt Tracks aus, kennt die richtigen Antworten und berechnet die Punkte. |
+| Build/Dev | **`@cloudflare/vite-plugin`** + `cloudflare.config.ts` (neues Cloudflare-Konfigurationsformat statt `wrangler.jsonc`) | Frontend und Worker in einem Vite-Projekt. `npm run dev` startet beides lokal (workerd), `npm run deploy` baut und veröffentlicht beides mit `cf deploy`. |
+| Hosting | **Cloudflare Workers** (kostenloses Kontingent) unter `songquiz.t-s.dev` (eigene Domain des Workers) | Die DNS-Einträge der Domain liegen ohnehin bei Cloudflare. Eine neue Subdomain lässt die bestehenden Mail-Einträge unberührt. |
+| Speicherung | Erstmal keine. Später SQLite im Durable Object oder D1 für eigene Playlists und Statistik. | |
+
+Warum nicht die anderen vorhandenen Plattformen:
+- **Vercel:** Funktionen können keine dauerhaften WebSocket-Verbindungen halten. Man bräuchte also ohnehin einen zweiten Dienst für die Echtzeit.
+- **Netcup-Webhosting:** Klassisches PHP-Shared-Hosting ohne dauerhafte Prozesse und ohne WebSockets.
+
+Weitere technische Details:
+- **Synchrones Abspielen:** Uhrzeitabgleich zwischen Client und Server (einige Pings, daraus der Zeitversatz). Der Server sagt „Start um T“, jeder Client spielt zu seiner lokalen Zeit T ab. Die Vorschau wird vorher geladen.
+- **Gemeinsame Typen:** Nachrichtenformate (Client ↔ Raum) liegen in `src/shared/` und werden von Frontend und Worker genutzt.
+- **Ordnerstruktur (geplant):**
+  ```
+  src/
+    client/   Svelte-App (Screens: Start, Lobby, Runde, Auflösung, Endstand)
+    worker/   Worker-Einstieg, Deezer-Proxy, Room (Durable Object)
+    shared/   Typen für Nachrichten und Einstellungen, Punkteberechnung
+  ```
+
+---
+
+## 4. Fahrplan
+
+### Version 1: Remote-Spiel (Grundumfang)
+- Lobby mit Raumlink und Spitznamen
+- Quellen: Genre, Charts, Deezer-Playlist-Link
+- Multiple Choice nach Interpret oder Titel (nur Interpret / nur Titel / gemischt), Punkte nach Zeit, Serienbonus
+- Rundenzahl, Cliplänge, Schwierigkeit und Fragenart einstellbar
+- Auflösung nach jeder Runde, Endstand, Revanche
+
+### Version 2: Eigene Playlists und mehr Fragen
+- Eigener Playlist-Editor: Songs suchen, sammeln, speichern („Unsere Songs“)
+- Fragenart „Beides“: Titel und Interpret im selben Clip, jeweils mit eigenen Punkten
+- Freitext-Antworten mit Tippfehler-Toleranz (ignoriert Groß- und Kleinschreibung, Sonderzeichen, „(Remastered)“, „feat.“ usw.)
+- Spotify-Playlist-Import: Spotify-Playlist lesen und jeden Song über seine ISRC-Nummer bei Deezer finden (Deezer: `/track/isrc:{ISRC}`). Vorher prüfen, ob das im eingeschränkten Spotify-Entwicklermodus noch geht.
+- Spielverlauf und Statistik (wer kennt welches Genre am besten)
+
+### Version 3: TV-Modus (lokal)
+- Ein großer Bildschirm (Fernseher/Laptop) ist der **Host**: Er spielt die Musik und zeigt Fragen, Timer und Punktestand.
+- Jeder spielt am **Handy als Controller**, beitreten per QR-Code.
+- **Buzzer-Modus:** Wer zuerst drückt, darf antworten (Multiple Choice oder mündlich, der Host entscheidet). Bei einer falschen Antwort ist der Nächste dran.
+
+### Version 4: „Digitales Hitster“ (Bonusfragen)
+- Erscheinungsjahr schätzen: Punkte nach Abstand (genau = voll, ±1 Jahr = viel, ±5 Jahre = wenig)
+- Jahrzehnt erraten (Multiple Choice)
+- Album erraten
+- Zeitstrahl-Modus wie bei Hitster: den Song in die eigene Zeitleiste einsortieren, wer zuerst N Karten hat, gewinnt
+- Hinweis: Deezer liefert das Erscheinungsdatum des **Albums**. Bei Best-of-Alben und Remastern ist das oft falsch. Dafür braucht es eine Prüfung oder eine eigene Datenquelle, z. B. MusicBrainz über die ISRC.
+
+### Weitere Ideen
+- Als **Discord-Activity** einbinden (Embedded App SDK): Das Spiel läuft dann direkt im Discord-Sprachkanal.
+- Tages-Challenge (gleiche Songs für alle, Ergebnis vergleichen)
+- Joker: 50:50, zweiter Versuch, Clip verlängern
+- Themenrunden: „Nur Songs aus 2010“, „Deutschrap“, „Filmmusik“
+
+---
+
+## 5. Offene Fragen
+- Name des Spiels 🙂
