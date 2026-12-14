@@ -33,6 +33,10 @@
   const timelines = $derived(
     [...stats].sort((a, b) => Number(b.player.id === conn.playerId) - Number(a.player.id === conn.playerId)),
   );
+  /** One column per card up to the goal (or the longest timeline), so all timelines line up. */
+  const columns = $derived(
+    Math.max(game.settings.timelineGoal, ...game.players.map((p) => game.timelines[p.id]?.length ?? 0)),
+  );
 </script>
 
 <div class="flex flex-1 flex-col gap-5">
@@ -94,7 +98,7 @@
     {#each timelines as s (s.player.id)}
       <section class="card">
         <p class="label">{s.player.id === conn.playerId ? "Dein Zeitstrahl" : `Zeitstrahl von ${s.player.name}`}</p>
-        <Timeline cards={game.timelines[s.player.id] ?? []} compact />
+        <Timeline cards={game.timelines[s.player.id] ?? []} compact {columns} />
       </section>
     {/each}
   </div>

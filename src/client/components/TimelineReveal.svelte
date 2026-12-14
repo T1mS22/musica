@@ -66,7 +66,12 @@
   <div class="flex flex-col gap-5">
     <section class="card">
       <p class="label">Dein Zeitstrahl · 🃏 {myCards.length} / {goal}</p>
-      <Timeline cards={myCards} highlightId={reveal.track.id} highlight={mine?.correct ? "kept" : "joker"} />
+      <Timeline
+        cards={myCards}
+        highlightId={reveal.track.id}
+        highlight={mine?.correct ? "kept" : "joker"}
+        columns={Math.max(goal, myCards.length)}
+      />
     </section>
 
     <section class="card">

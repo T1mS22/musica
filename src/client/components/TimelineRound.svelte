@@ -239,7 +239,8 @@
         >
       </p>
       {#if slot === null}
-        <div class="mb-3 lg:inline-block">{@render newCard(false)}</div>
+        <!-- On wide screens indented by the width of a gap, so it hangs above the first card. -->
+        <div class="mb-3 lg:ml-8 lg:inline-block">{@render newCard(false)}</div>
       {/if}
       <ol bind:this={list} class="flex flex-col lg:flex-row lg:flex-wrap lg:items-stretch lg:gap-y-3">
         {#each items as item (item.key)}
