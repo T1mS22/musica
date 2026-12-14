@@ -1,4 +1,4 @@
-import type { Difficulty, QuestionKind, QuestionMode, Source } from "../../shared/protocol";
+import type { AnswerMode, Difficulty, QuestionKind, QuestionMode, Source } from "../../shared/protocol";
 
 export const DIFFICULTY_LABELS: Record<Difficulty, { label: string; hint: string }> = {
   easy: { label: "Leicht", hint: "Große Hits, Clip ab Anfang der Vorschau" },
@@ -10,6 +10,11 @@ export const MODE_LABELS: Record<QuestionMode, string> = {
   mixed: "Gemischt",
   artist: "Nur Interpret",
   title: "Nur Titel",
+};
+
+export const ANSWER_LABELS: Record<AnswerMode, { label: string; hint: string }> = {
+  choice: { label: "Auswahl", hint: "Vier Antworten zur Wahl" },
+  text: { label: "Freitext", hint: "Selbst eintippen, kleine Tippfehler sind okay" },
 };
 
 export const QUESTION_LABELS: Record<QuestionKind, string> = {

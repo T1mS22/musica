@@ -27,8 +27,12 @@ export interface QuizTrack {
 
 export interface Question {
   kind: QuestionKind;
+  /** Empty when answers are typed. */
   options: string[];
+  /** -1 when answers are typed. */
   correctIndex: number;
+  /** Typed answers that count as correct: the title, or the artist plus everyone credited on the track. */
+  accepted: string[];
   offsetSec: number;
 }
 

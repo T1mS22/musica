@@ -101,10 +101,16 @@ export async function prepareRounds(settings: Settings, rng: Rng = Math.random):
     picked.map(({ track, group }, i) => ({ track, group, kind: kinds[i], i })),
     4,
     async ({ track, group, kind, i }) => {
-      const [similar, exclude] = await Promise.all([
-        settings.difficulty === "hard" ? loadSimilar(track, kind) : [],
+      const typed = settings.answerMode === "text";
+      const [similar, contributors] = await Promise.all([
+        settings.difficulty === "hard" && !typed ? loadSimilar(track, kind) : [],
         kind === "artist" ? loadContributors(track) : [],
       ]);
+      const accepted = kind === "artist" ? [track.artist, ...contributors] : [track.title, track.fullTitle];
+      const offsetSec = pickOffset(settings.difficulty, settings.clipSeconds, rng);
+      if (typed) {
+        return { order: i, track, question: { kind, options: [], correctIndex: -1, accepted, offsetSec } };
+      }
       // Wrong answers come from the same source (e.g. the same decade), unless it is too small.
       const own = sources[group].tracks;
       const { options, correctIndex } = buildOptions({
@@ -113,14 +119,10 @@ export async function prepareRounds(settings: Settings, rng: Rng = Math.random):
         pool: own.length >= MIN_OPTION_POOL ? own : allTracks,
         difficulty: settings.difficulty,
         similar,
-        exclude,
+        exclude: contributors,
         rng,
       });
-      return {
-        order: i,
-        track,
-        question: { kind, options, correctIndex, offsetSec: pickOffset(settings.difficulty, settings.clipSeconds, rng) },
-      };
+      return { order: i, track, question: { kind, options, correctIndex, accepted, offsetSec } };
     },
   ).then((prepared) => prepared.sort((a, b) => a.order - b.order).map(({ track, question }) => ({ track, question })));
 }

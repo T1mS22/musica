@@ -132,12 +132,15 @@ Weitere technische Details:
 - Rundenzahl, Cliplänge, Schwierigkeit und Fragenart einstellbar
 - Auflösung nach jeder Runde, Endstand, Revanche
 
-### Version 2: Eigene Playlists und mehr Fragen
-- Eigener Playlist-Editor: Songs suchen, sammeln, speichern („Unsere Songs“)
-- Fragenart „Beides“: Titel und Interpret im selben Clip, jeweils mit eigenen Punkten
-- Freitext-Antworten mit Tippfehler-Toleranz (ignoriert Groß- und Kleinschreibung, Sonderzeichen, „(Remastered)“, „feat.“ usw.)
-- Spotify-Playlist-Import: Spotify-Playlist lesen und jeden Song über seine ISRC-Nummer bei Deezer finden (Deezer: `/track/isrc:{ISRC}`). Vorher prüfen, ob das im eingeschränkten Spotify-Entwicklermodus noch geht.
+### Version 2: Mehr Fragen und Spotify
+- ✅ Freitext-Antworten als Einstellung („Antworten: Auswahl / Freitext“), je nach Frage Interpret oder Titel. Toleriert Groß- und Kleinschreibung, Akzente, Satzzeichen, „(Remastered)“, „feat.“, ein führendes „The“, „&/und/and“ und ein paar Tippfehler (kurze Antworten müssen exakt sein). Bei Interpreten zählen auch Featured-Artists.
 - Spielverlauf und Statistik (wer kennt welches Genre am besten)
+- **Zurückgestellt: Spotify-Blend als Quelle.** Unsere gemeinsame Blend-Playlist (zu viert, täglich von Spotify aktualisiert) einmal am Tag einlesen und jeden Song über seine ISRC-Nummer bei Deezer finden (Deezer: `/track/isrc:{ISRC}`). Stand der Prüfung (Dezember 2026):
+  - Spotify-eigene und algorithmische Playlists (Discover Weekly, Release Radar, sehr wahrscheinlich auch Blends) liefern für neue Apps im Entwicklermodus seit November 2024 einen 404. Die Erweiterung des Kontingents ist für Privatleute praktisch nicht zu bekommen.
+  - Laut Forenberichten klappt es bei Blends höchstens mit dem Token eines Blend-Mitglieds (Authorization Code Flow), nicht mit Client Credentials. Offiziell bestätigt ist das nicht.
+  - Vor dem Bauen: mit einer eigenen App im Spotify-Developer-Account (Premium vorhanden) einmal testen, ob `GET /playlists/{blend-id}/items` mit dem eigenen Login Songs liefert. Wenn nicht: Blend in der Spotify-App regelmäßig in eine eigene Playlist kopieren, die ist abrufbar, aber nicht mehr automatisch aktuell.
+- **Zurückgestellt: Fragenart „Beides“** (Titel und Interpret im selben Clip, jeweils mit eigenen Punkten).
+- **Verworfen: eigener Playlist-Editor.** Wer die Playlist zusammenstellt, kennt die Songs schon.
 
 ### Version 3: TV-Modus (lokal)
 - Ein großer Bildschirm (Fernseher/Laptop) ist der **Host**: Er spielt die Musik und zeigt Fragen, Timer und Punktestand.

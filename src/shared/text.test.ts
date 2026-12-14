@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayTitle, isChristmasSong, normalizeKey, parsePlaylistId } from "./text";
+import { displayTitle, isChristmasSong, isTextAnswerCorrect, normalizeKey, parsePlaylistId } from "./text";
 
 describe("displayTitle", () => {
   it("removes featured artists", () => {
@@ -56,5 +56,61 @@ describe("isChristmasSong", () => {
     expect(isChristmasSong("Holly", "Holly Humberstone")).toBe(false);
     expect(isChristmasSong("Snow (Hey Oh)", "Stadium Arcadium")).toBe(false);
     expect(isChristmasSong("The Fate of Ophelia", "The Life of a Showgirl")).toBe(false);
+  });
+});
+
+describe("isTextAnswerCorrect", () => {
+  const ok = (input: string, ...accepted: string[]) => expect(isTextAnswerCorrect(input, accepted)).toBe(true);
+  const no = (input: string, ...accepted: string[]) => expect(isTextAnswerCorrect(input, accepted)).toBe(false);
+
+  it("ignores case, accents, punctuation and spaces", () => {
+    ok("ac dc", "AC/DC");
+    ok("acdc", "AC/DC");
+    ok("beyonce", "Beyoncé");
+    ok("mrs robinson", "Mrs. Robinson");
+    ok("cro", "CRO");
+  });
+
+  it("ignores version suffixes, feat. and a leading The", () => {
+    ok("Wonderful Christmastime", "Wonderful Christmastime (Edited Version / Remastered 2011)");
+    ok("Africa", "Africa - Remastered 2019");
+    ok("Beatles", "The Beatles");
+    ok("the killers", "The Killers");
+    ok("California Love", "California Love (feat. Dr. Dre)");
+  });
+
+  it("accepts the text in brackets when it belongs to the title", () => {
+    ok("I can't get no satisfaction", "(I Can't Get No) Satisfaction");
+    ok("Satisfaction", "(I Can't Get No) Satisfaction");
+  });
+
+  it("treats &, and and und alike and forgives missing ones", () => {
+    ok("Simon and Garfunkel", "Simon & Garfunkel");
+    ok("simon garfunkel", "Simon & Garfunkel");
+    ok("Rock n Roll", "Rock 'n' Roll");
+  });
+
+  it("allows a few typos on longer answers", () => {
+    ok("Ed Sheran", "Ed Sheeran");
+    ok("Smells like teen sprit", "Smells Like Teen Spirit");
+    ok("Rihana", "Rihanna");
+    ok("Mariah Cary", "Mariah Carey");
+    ok("Bohemain Rhapsody", "Bohemian Rhapsody");
+  });
+
+  it("accepts any of the accepted labels, e.g. a featured artist", () => {
+    ok("Dr Dre", "2Pac", "Dr. Dre");
+  });
+
+  it("rejects wrong or empty answers", () => {
+    no("", "Muse");
+    no("   ", "Muse");
+    no("Mus", "Muse");
+    no("Blur", "Muse");
+    no("Oasis", "Muse");
+    no("Eminem", "Ed Sheeran");
+    no("Sie", "Sido");
+    no("Yellow", "Hello");
+    no("Taylor", "Taylor Swift");
   });
 });

@@ -7,6 +7,7 @@
 
   const isHost = $derived(game.hostId === conn.playerId);
   const mine = $derived(reveal.results[conn.playerId]);
+  const iAnswered = $derived(mine?.choice != null || !!mine?.text);
   const isLast = $derived(reveal.index + 1 >= reveal.total);
   const ranking = $derived([...game.players].sort((a, b) => b.score - a.score));
 
@@ -29,7 +30,7 @@
     {/if}
     <div class="min-w-0 flex-1">
       <p
-        class="mb-2 text-xl font-bold {mine?.correct ? 'text-emerald-300' : mine?.choice === null || !mine ? 'text-white/60' : 'text-rose-300'}"
+        class="mb-2 text-xl font-bold {mine?.correct ? 'text-emerald-300' : iAnswered ? 'text-rose-300' : 'text-white/60'}"
       >
         {#if mine?.correct}
           Richtig! +{mine.points}
@@ -38,7 +39,7 @@
               {mine.points - mine.bonus} für die Zeit + <span class="text-amber-300">{mine.bonus} Serien-Bonus 🔥</span>
             </span>
           {/if}
-        {:else if !mine || mine.choice === null}
+        {:else if !iAnswered}
           Keine Antwort
         {:else}
           Leider falsch
@@ -50,26 +51,52 @@
     </div>
   </section>
 
-  <div class="grid gap-3 sm:grid-cols-2">
-    {#each reveal.options as option, i (i)}
-      {@const correct = i === reveal.correctIndex}
-      {@const wrongPick = !correct && mine?.choice === i}
-      <div
-        class="flex min-h-16 items-center gap-4 rounded-3xl border-2 p-4 text-lg font-semibold
-          {correct ? 'border-emerald-400 bg-emerald-400/15' : wrongPick ? 'border-rose-400/70 bg-rose-500/10' : 'border-white/10 opacity-50'}"
-      >
-        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base font-black {OPTION_STYLES[i].badge}">
-          {correct ? "✓" : i + 1}
-        </span>
-        <span class="min-w-0 flex-1 break-words">{option}</span>
-        <span class="flex flex-wrap justify-end gap-1">
-          {#each pickersOf(i) as p (p.id)}
-            <span class="rounded-full bg-black/30 px-2 py-0.5 text-xs font-medium">{p.name}</span>
-          {/each}
-        </span>
-      </div>
-    {/each}
-  </div>
+  {#if reveal.answerMode === "text"}
+    <section class="card">
+      <p class="label">Eure Antworten</p>
+      <ul class="flex flex-col gap-2">
+        {#each game.players.filter((p) => p.connected || reveal.results[p.id]?.text) as p (p.id)}
+          {@const r = reveal.results[p.id]}
+          <li
+            class="flex items-center gap-3 rounded-2xl border-2 px-4 py-3 {r?.correct
+              ? 'border-emerald-400/70 bg-emerald-400/10'
+              : r?.text
+                ? 'border-rose-400/50 bg-rose-500/10'
+                : 'border-white/10'}"
+          >
+            <span class="w-6 text-center text-lg" aria-hidden="true">{r?.correct ? "✓" : r?.text ? "✗" : "–"}</span>
+            <span class="w-28 shrink-0 truncate font-medium text-white/70">{p.name}</span>
+            <span class="min-w-0 flex-1 text-lg font-semibold break-words {r?.text ? '' : 'text-white/35'}">
+              {r?.text ? `„${r.text}“` : "keine Antwort"}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if reveal.answerMode !== "text"}
+    <div class="grid gap-3 sm:grid-cols-2">
+      {#each reveal.options as option, i (i)}
+        {@const correct = i === reveal.correctIndex}
+        {@const wrongPick = !correct && mine?.choice === i}
+        <div
+          class="flex min-h-16 items-center gap-4 rounded-3xl border-2 p-4 text-lg font-semibold
+            {correct ? 'border-emerald-400 bg-emerald-400/15' : wrongPick ? 'border-rose-400/70 bg-rose-500/10' : 'border-white/10 opacity-50'}"
+        >
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base font-black {OPTION_STYLES[i].badge}">
+            {correct ? "✓" : i + 1}
+          </span>
+          <span class="min-w-0 flex-1 break-words">{option}</span>
+          <span class="flex flex-wrap justify-end gap-1">
+            {#each pickersOf(i) as p (p.id)}
+              <span class="rounded-full bg-black/30 px-2 py-0.5 text-xs font-medium">{p.name}</span>
+            {/each}
+          </span>
+        </div>
+      {/each}
+    </div>
+  {/if}
 
   <section class="card">
     <p class="label">Zwischenstand</p>

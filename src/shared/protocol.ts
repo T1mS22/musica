@@ -7,6 +7,8 @@ import { findPreset } from "./catalog";
 export type QuestionMode = "artist" | "title" | "mixed";
 export type QuestionKind = "artist" | "title";
 export type Difficulty = "easy" | "medium" | "hard";
+/** Pick one of four options, or type the answer. */
+export type AnswerMode = "choice" | "text";
 
 export type Source =
   | { kind: "preset"; presetId: string; name: string }
@@ -20,6 +22,7 @@ export interface Settings {
   clipSeconds: number;
   difficulty: Difficulty;
   questionMode: QuestionMode;
+  answerMode: AnswerMode;
 }
 
 export const ROUND_OPTIONS = [5, 10, 15, 20] as const;
@@ -36,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipSeconds: 20,
   difficulty: "medium",
   questionMode: "mixed",
+  answerMode: "choice",
 };
 
 export type Phase = "lobby" | "loading" | "playing" | "reveal" | "finished";
@@ -55,6 +59,8 @@ export interface RoundInfo {
   index: number;
   total: number;
   kind: QuestionKind;
+  answerMode: AnswerMode;
+  /** Empty when answers are typed. */
   options: string[];
   previewUrl: string;
   /** Server timestamp (ms) at which every client starts the clip. */
@@ -66,6 +72,8 @@ export interface RoundInfo {
 
 export interface PlayerResult {
   choice: number | null;
+  /** The typed answer, when answers are typed. */
+  text: string | null;
   correct: boolean;
   /** Total points of this round, including the streak bonus. */
   points: number;
@@ -87,7 +95,9 @@ export interface RevealInfo {
   index: number;
   total: number;
   kind: QuestionKind;
+  answerMode: AnswerMode;
   options: string[];
+  /** -1 when answers are typed. */
   correctIndex: number;
   track: TrackInfo;
   results: Record<string, PlayerResult>;
@@ -113,7 +123,7 @@ export type ClientMessage =
   | { type: "rename"; name: string }
   | { type: "updateSettings"; settings: Settings }
   | { type: "start" }
-  | { type: "answer"; round: number; choice: number; elapsedMs: number }
+  | { type: "answer"; round: number; choice?: number; text?: string; elapsedMs: number }
   | { type: "next" }
   | { type: "rematch" }
   | { type: "toLobby" };
@@ -143,6 +153,7 @@ export function sanitizeSettings(raw: unknown, fallback: Settings): Settings {
     clipSeconds: pick(s.clipSeconds, CLIP_OPTIONS, fallback.clipSeconds),
     difficulty: pick(s.difficulty, ["easy", "medium", "hard"] as const, fallback.difficulty),
     questionMode: pick(s.questionMode, ["artist", "title", "mixed"] as const, fallback.questionMode),
+    answerMode: pick(s.answerMode, ["choice", "text"] as const, fallback.answerMode),
   };
 }
 

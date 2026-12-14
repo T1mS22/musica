@@ -1,7 +1,7 @@
 <script lang="ts">
   import { CLIP_OPTIONS, ROUND_OPTIONS, type PublicState, type Settings } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
-  import { DIFFICULTY_LABELS, MODE_LABELS } from "../lib/labels";
+  import { ANSWER_LABELS, DIFFICULTY_LABELS, MODE_LABELS } from "../lib/labels";
   import PlayerList from "./PlayerList.svelte";
   import SourcePicker from "./SourcePicker.svelte";
 
@@ -118,6 +118,22 @@
           {/each}
         </div>
         <p class="mt-2 text-sm text-white/45">{DIFFICULTY_LABELS[settings.difficulty].hint}</p>
+      </div>
+      <div>
+        <p class="label">Antworten</p>
+        <div class="flex flex-wrap gap-2">
+          {#each Object.entries(ANSWER_LABELS) as [mode, { label }] (mode)}
+            <button
+              class="chip"
+              class:chip-active={settings.answerMode === mode}
+              disabled={!editable}
+              onclick={() => update({ answerMode: mode as Settings["answerMode"] })}
+            >
+              {label}
+            </button>
+          {/each}
+        </div>
+        <p class="mt-2 text-sm text-white/45">{ANSWER_LABELS[settings.answerMode].hint}</p>
       </div>
     </div>
 

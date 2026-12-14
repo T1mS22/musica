@@ -18,6 +18,7 @@ import {
   type Settings,
 } from "../shared/protocol";
 import { scoreAnswer } from "../shared/scoring";
+import { isTextAnswerCorrect, MAX_TEXT_ANSWER_LENGTH } from "../shared/text";
 import { prepareRounds, SetupError, type PreparedRound } from "./game-setup";
 
 /** Time between announcing a round and the clip starting, so every client can preload the audio. */
@@ -37,7 +38,8 @@ interface Player {
 }
 
 interface Answer {
-  choice: number;
+  choice: number | null;
+  text: string | null;
   elapsedMs: number;
 }
 
@@ -197,6 +199,7 @@ export class Room extends Server<Env> {
       index,
       total: this.rounds.length,
       kind: prepared.question.kind,
+      answerMode: this.settings.answerMode,
       options: prepared.question.options,
       previewUrl: prepared.track.preview,
       startAt: Date.now() + LEAD_MS,
@@ -211,7 +214,16 @@ export class Room extends Server<Env> {
     const round = this.round;
     if (this.phase !== "playing" || !round || msg.round !== round.index) return;
     if (this.answers.has(player.id)) return;
-    if (!Number.isInteger(msg.choice) || msg.choice < 0 || msg.choice >= round.options.length) return;
+    let choice: number | null = null;
+    let text: string | null = null;
+    if (round.answerMode === "text") {
+      if (typeof msg.text !== "string") return;
+      text = msg.text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT_ANSWER_LENGTH);
+      if (!text) return;
+    } else {
+      if (!Number.isInteger(msg.choice) || msg.choice! < 0 || msg.choice! >= round.options.length) return;
+      choice = msg.choice!;
+    }
 
     const serverElapsed = Date.now() - round.startAt;
     if (serverElapsed < 0) return;
@@ -219,7 +231,7 @@ export class Room extends Server<Env> {
     // It may never claim to be faster than 0 or slower than the server saw.
     const clientElapsed = Number.isFinite(msg.elapsedMs) ? msg.elapsedMs : serverElapsed;
     const elapsedMs = Math.round(Math.min(Math.max(clientElapsed, 0), serverElapsed, round.clipMs));
-    this.answers.set(player.id, { choice: msg.choice, elapsedMs });
+    this.answers.set(player.id, { choice, text, elapsedMs });
     this.broadcastState();
     this.maybeEndRoundEarly();
   }
@@ -239,7 +251,11 @@ export class Room extends Server<Env> {
     const results: Record<string, PlayerResult> = {};
     for (const player of this.players.values()) {
       const answer = this.answers.get(player.id);
-      const correct = answer?.choice === prepared.question.correctIndex;
+      const correct = !answer
+        ? false
+        : round.answerMode === "text"
+          ? isTextAnswerCorrect(answer.text ?? "", prepared.question.accepted)
+          : answer.choice === prepared.question.correctIndex;
       const { points, bonus } = answer
         ? scoreAnswer(correct, answer.elapsedMs, round.clipMs, player.streak)
         : { points: 0, bonus: 0 };
@@ -247,6 +263,7 @@ export class Room extends Server<Env> {
       player.streak = correct ? player.streak + 1 : 0;
       results[player.id] = {
         choice: answer?.choice ?? null,
+        text: answer?.text ?? null,
         correct,
         points,
         bonus,
@@ -259,6 +276,7 @@ export class Room extends Server<Env> {
       index: round.index,
       total: round.total,
       kind: round.kind,
+      answerMode: round.answerMode,
       options: round.options,
       correctIndex: prepared.question.correctIndex,
       track: { id: track.id, title: track.title, artist: track.artist, album: track.album, cover: track.cover, link: track.link },
