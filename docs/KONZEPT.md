@@ -4,7 +4,7 @@ Ein kleines, anpassbares Song-Quiz im Browser für zwei (oder ein paar mehr) Leu
 Ein Clip läuft 15–20 Sekunden, währenddessen beantwortet man Fragen zu Titel und Interpret.
 Wer schneller richtig antwortet, bekommt mehr Punkte.
 
-Stand: 14.12.2026 – Version 1 läuft auf songquiz.t-s.dev, erste Verbesserungen aus dem Spieleabend sind drin
+Stand: 14.12.2026 – Läuft auf songquiz.t-s.dev: das Quiz (Auswahl oder Freitext) und der Spielmodus „Zeitstrahl“
 
 ---
 
@@ -16,11 +16,12 @@ Stand: 14.12.2026 – Version 1 läuft auf songquiz.t-s.dev, erste Verbesserunge
 | Ersatzquelle | iTunes Search API, falls bei Deezer eine Vorschau fehlt |
 | Spotify | Nicht als Abspielquelle. Premium ist vorhanden, also später evtl. für den **Playlist-Import** (Entwicklermodus: max. 5 Nutzer, Besitzer braucht Premium) |
 | Standard-Spielmodus | **Remote**: jeder an seinem eigenen Gerät im Browser, nebenbei im Discord-Sprachkanal |
+| Spielmodi | **Quiz** (Fragen zu Interpret oder Titel) und **Zeitstrahl** (Songs nach Erscheinungsjahr ordnen, siehe Version 4) |
 | Standard-Fragetyp | **Multiple Choice**: Gefragt wird nach Interpret oder Titel, einstellbar: nur Interpret, nur Titel oder gemischt |
 | Domain | `songquiz.t-s.dev` |
 | Punkte | Nach Antwortzeit |
 | Schwierigkeit | Über den Beliebtheitswert `rank` von Deezer, dazu Cliplänge und Startposition |
-| Playlists | Kategorien (Top Deutschland/Global, Jahrzehnte, Deutsch), Deezer-Genres, Deezer-Playlist-Link; mehrere Quellen mischbar, später ein eigener Editor |
+| Playlists | Kategorien (Top Deutschland/Global, Jahrzehnte, Deutsch), Deezer-Genres, Deezer-Playlist-Link; mehrere Quellen mischbar |
 | Technik | Svelte 5 + Vite + TypeScript, Tailwind, PartyServer auf Cloudflare Durable Objects, alles als ein Cloudflare Worker (Details in Abschnitt 3) |
 
 ---
@@ -123,7 +124,7 @@ Weitere technische Details:
 
 ## 4. Fahrplan
 
-### Version 1: Remote-Spiel (Grundumfang)
+### Version 1: Remote-Spiel (Grundumfang) ✅
 - Lobby mit Raumlink und Spitznamen
 - Quellen: Kategorien aus Deezer-Redaktions-Playlists (Top Deutschland/Global, 60er bis 2020er, Deutschrap, Deutschpop, Schlager, NDW, Weihnachten), Genres, Deezer-Playlist-Link
 - Mehrere Quellen gleichzeitig: Songs werden reihum gleichmäßig gezogen, falsche Antworten kommen aus derselben Quelle
@@ -147,7 +148,7 @@ Weitere technische Details:
 - Jeder spielt am **Handy als Controller**, beitreten per QR-Code.
 - **Buzzer-Modus:** Wer zuerst drückt, darf antworten (Multiple Choice oder mündlich, der Host entscheidet). Bei einer falschen Antwort ist der Nächste dran.
 
-### Version 4: Spielmodus „Zeitstrahl“ (in Arbeit, Branch `zeitstrahl`)
+### Version 4: Spielmodus „Zeitstrahl“ ✅
 - In der Lobby wählbar: **Quiz** oder **Zeitstrahl**. Der Name ist bewusst eigenständig, die Spielidee (Songs nach Jahr ordnen) ist frei, „Hitster“ als Name nicht.
 - Alle spielen gleichzeitig, jeder baut seinen **eigenen Zeitstrahl**. Jeder startet mit einer offenen Karte (Jahr, Titel, Interpret).
 - Pro Runde läuft ein Song. Man zieht ihn in die passende Lücke (oder tippt auf „＋ hier“, ▲/▼ zum Feinschieben). Richtig eingeordnet: Die Karte bleibt. Falsch: Sie ist weg.
