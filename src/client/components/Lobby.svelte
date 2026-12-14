@@ -13,8 +13,19 @@
   const editable = $derived(isHost && !loading);
   let copied = $state(false);
 
+  /**
+   * The host's own edits, shown before the server echoes them back. Without this, two quick clicks
+   * would both start from the old server state and the second would undo the first.
+   */
+  let draft = $state<Settings | null>(null);
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
+  const settings = $derived(draft ?? game.settings);
+
   function update(patch: Partial<Settings>) {
-    conn.send({ type: "updateSettings", settings: { ...game.settings, ...patch } });
+    draft = { ...settings, ...patch };
+    conn.send({ type: "updateSettings", settings: draft });
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => (draft = null), 1500);
   }
 
   async function copyLink() {
@@ -28,7 +39,6 @@
   <aside class="flex flex-col gap-5">
     <section class="card">
       <p class="label">Freunde einladen</p>
-      <p class="mb-4 text-sm text-white/60">Schick den Link rum, z. B. in euren Discord-Kanal.</p>
       <button class="btn-secondary flex w-full items-center justify-center gap-2" onclick={copyLink}>
         {#if copied}
           <span class="text-emerald-300">✓ Link kopiert</span>
@@ -55,14 +65,14 @@
       {/if}
     </div>
 
-    <SourcePicker source={game.settings.source} {editable} onchange={(source) => update({ source })} />
+    <SourcePicker sources={settings.sources} {editable} onchange={(sources) => update({ sources })} />
 
     <div class="grid gap-6 sm:grid-cols-2">
       <div>
         <p class="label">Runden</p>
         <div class="flex flex-wrap gap-2">
           {#each ROUND_OPTIONS as n (n)}
-            <button class="chip" class:chip-active={game.settings.rounds === n} disabled={!editable} onclick={() => update({ rounds: n })}>
+            <button class="chip" class:chip-active={settings.rounds === n} disabled={!editable} onclick={() => update({ rounds: n })}>
               {n}
             </button>
           {/each}
@@ -72,7 +82,7 @@
         <p class="label">Cliplänge</p>
         <div class="flex flex-wrap gap-2">
           {#each CLIP_OPTIONS as s (s)}
-            <button class="chip" class:chip-active={game.settings.clipSeconds === s} disabled={!editable} onclick={() => update({ clipSeconds: s })}>
+            <button class="chip" class:chip-active={settings.clipSeconds === s} disabled={!editable} onclick={() => update({ clipSeconds: s })}>
               {s} s
             </button>
           {/each}
@@ -84,7 +94,7 @@
           {#each Object.entries(MODE_LABELS) as [mode, label] (mode)}
             <button
               class="chip"
-              class:chip-active={game.settings.questionMode === mode}
+              class:chip-active={settings.questionMode === mode}
               disabled={!editable}
               onclick={() => update({ questionMode: mode as Settings["questionMode"] })}
             >
@@ -99,7 +109,7 @@
           {#each Object.entries(DIFFICULTY_LABELS) as [level, { label }] (level)}
             <button
               class="chip"
-              class:chip-active={game.settings.difficulty === level}
+              class:chip-active={settings.difficulty === level}
               disabled={!editable}
               onclick={() => update({ difficulty: level as Settings["difficulty"] })}
             >
@@ -107,7 +117,7 @@
             </button>
           {/each}
         </div>
-        <p class="mt-2 text-sm text-white/45">{DIFFICULTY_LABELS[game.settings.difficulty].hint}</p>
+        <p class="mt-2 text-sm text-white/45">{DIFFICULTY_LABELS[settings.difficulty].hint}</p>
       </div>
     </div>
 
@@ -122,7 +132,7 @@
         </p>
       {/if}
       {#if isHost}
-        <button class="btn-primary py-4 text-lg" disabled={loading || conn.status !== "open"} onclick={() => conn.send({ type: "start" })}>
+        <button class="btn-primary py-4 text-lg" disabled={loading || conn.status !== "open" || settings.sources.length === 0} onclick={() => conn.send({ type: "start" })}>
           {#if loading}
             <span class="inline-flex items-center gap-3">
               <span class="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"></span>

@@ -79,23 +79,49 @@ export function filterByDifficulty(pool: QuizTrack[], difficulty: Difficulty, ne
   return band.length >= Math.ceil(needed * 1.5) ? band : sorted;
 }
 
-/** Picks `count` random tracks with at most MAX_TRACKS_PER_ARTIST per artist (relaxed if impossible). */
-export function pickTracks(pool: QuizTrack[], count: number, rng: Rng): QuizTrack[] {
-  const shuffled = shuffle(pool, rng);
-  const picked: QuizTrack[] = [];
+/**
+ * Picks `count` tracks from several groups (one per selected source), taking turns so every group
+ * gets about the same share. A song never appears twice, and each artist at most
+ * MAX_TRACKS_PER_ARTIST times unless there is no other way to fill the game.
+ * Returns the picked tracks in random order, each with the index of its group.
+ */
+export function pickTracksMixed(
+  groups: QuizTrack[][],
+  count: number,
+  rng: Rng,
+): { track: QuizTrack; group: number }[] {
+  const queues = groups.map((g) => shuffle(g, rng));
+  const order = shuffle(
+    groups.map((_, i) => i),
+    rng,
+  );
+  const picked: { track: QuizTrack; group: number }[] = [];
+  const songKeys = new Set<string>();
   const perArtist = new Map<string, number>();
-  for (const track of shuffled) {
-    if (picked.length >= count) break;
-    const used = perArtist.get(track.artistKey) ?? 0;
-    if (used >= MAX_TRACKS_PER_ARTIST) continue;
-    perArtist.set(track.artistKey, used + 1);
-    picked.push(track);
-  }
-  for (const track of shuffled) {
-    if (picked.length >= count) break;
-    if (!picked.includes(track)) picked.push(track);
-  }
-  return picked;
+
+  const take = (strict: boolean) => {
+    let progress = true;
+    while (picked.length < count && progress) {
+      progress = false;
+      for (const group of order) {
+        if (picked.length >= count) break;
+        const queue = queues[group];
+        const index = queue.findIndex((t) => {
+          if (songKeys.has(`${t.artistKey}|${t.titleKey}`)) return false;
+          return !strict || (perArtist.get(t.artistKey) ?? 0) < MAX_TRACKS_PER_ARTIST;
+        });
+        if (index < 0) continue;
+        const [track] = queue.splice(index, 1);
+        songKeys.add(`${track.artistKey}|${track.titleKey}`);
+        perArtist.set(track.artistKey, (perArtist.get(track.artistKey) ?? 0) + 1);
+        picked.push({ track, group });
+        progress = true;
+      }
+    }
+  };
+  take(true);
+  take(false);
+  return shuffle(picked, rng);
 }
 
 /** Question kinds per round; "mixed" is random but never more than 3 of the same kind in a row. */

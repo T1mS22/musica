@@ -26,7 +26,7 @@
     <label class="block">
       <span class="label block">Dein Name</span>
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="input text-lg" bind:value={name} maxlength={MAX_NAME_LENGTH} placeholder="z. B. Tim" autofocus />
+      <input class="input text-lg" bind:value={name} maxlength={MAX_NAME_LENGTH} placeholder="Dein Spitzname" autofocus />
     </label>
     <button class="btn-primary py-4 text-lg" type="submit" disabled={!name.trim()}>Los geht's</button>
   </form>

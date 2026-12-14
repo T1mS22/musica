@@ -4,7 +4,7 @@ Ein kleines, anpassbares Song-Quiz im Browser für zwei (oder ein paar mehr) Leu
 Ein Clip läuft 15–20 Sekunden, währenddessen beantwortet man Fragen zu Titel und Interpret.
 Wer schneller richtig antwortet, bekommt mehr Punkte.
 
-Stand: 13.12.2026 – Version 1 ist gebaut und lokal getestet
+Stand: 14.12.2026 – Version 1 läuft auf songquiz.t-s.dev, erste Verbesserungen aus dem Spieleabend sind drin
 
 ---
 
@@ -20,7 +20,7 @@ Stand: 13.12.2026 – Version 1 ist gebaut und lokal getestet
 | Domain | `songquiz.t-s.dev` |
 | Punkte | Nach Antwortzeit |
 | Schwierigkeit | Über den Beliebtheitswert `rank` von Deezer, dazu Cliplänge und Startposition |
-| Playlists | Deezer-Genres und -Charts, Deezer-Playlist-Link, später ein eigener Editor |
+| Playlists | Kategorien (Top Deutschland/Global, Jahrzehnte, Deutsch), Deezer-Genres, Deezer-Playlist-Link; mehrere Quellen mischbar, später ein eigener Editor |
 | Technik | Svelte 5 + Vite + TypeScript, Tailwind, PartyServer auf Cloudflare Durable Objects, alles als ein Cloudflare Worker (Details in Abschnitt 3) |
 
 ---
@@ -30,7 +30,7 @@ Stand: 13.12.2026 – Version 1 ist gebaut und lokal getestet
 ### Ablauf
 1. **Lobby:** Einer erstellt einen Raum und bekommt einen Link oder Code (z. B. `quiz.example/r/K7QF`). Die anderen öffnen den Link und geben einen Spitznamen ein. Keine Accounts.
 2. **Einstellungen (macht der Host):**
-   - Quelle: Genre / Charts / Deezer-Playlist-Link
+   - Quellen (mehrere mischbar): Kategorie / Genre / Deezer-Playlist-Link
    - Rundenzahl: 5 / 10 / 15 / 20
    - Cliplänge: 10 / 15 / 20 / 30 s
    - Schwierigkeit: leicht / mittel / schwer
@@ -59,7 +59,7 @@ Stand: 13.12.2026 – Version 1 ist gebaut und lokal getestet
 ### Punkte
 - Richtige Antwort: **1000 Punkte**, sinken linear über die Cliplänge auf mindestens **100**.
 - Falsche oder keine Antwort: 0.
-- **Serienbonus:** +10 % pro richtiger Antwort am Stück (höchstens +50 %).
+- **Serienbonus:** +10 % pro richtiger Antwort am Stück (höchstens +50 %). Nach jeder Runde wird der Bonus getrennt angezeigt, sonst wirkt eine langsamere Antwort mit mehr Punkten wie ein Fehler.
 - Die Antwortzeit wird ab dem lokalen Abspielstart des Clips gemessen. Fair genug für Freunde, gegen Schummeln ist das nicht abgesichert.
 
 ### Schwierigkeit
@@ -125,7 +125,9 @@ Weitere technische Details:
 
 ### Version 1: Remote-Spiel (Grundumfang)
 - Lobby mit Raumlink und Spitznamen
-- Quellen: Genre, Charts, Deezer-Playlist-Link
+- Quellen: Kategorien aus Deezer-Redaktions-Playlists (Top Deutschland/Global, 60er bis 2020er, Deutschrap, Deutschpop, Schlager, NDW, Weihnachten), Genres, Deezer-Playlist-Link
+- Mehrere Quellen gleichzeitig: Songs werden reihum gleichmäßig gezogen, falsche Antworten kommen aus derselben Quelle
+- Weihnachtslieder werden bei Chart-Quellen automatisch rausgefiltert (im Dezember sind die Live-Charts voll davon), nicht bei eigenen Playlists und der Kategorie „Weihnachten“
 - Multiple Choice nach Interpret oder Titel (nur Interpret / nur Titel / gemischt), Punkte nach Zeit, Serienbonus
 - Rundenzahl, Cliplänge, Schwierigkeit und Fragenart einstellbar
 - Auflösung nach jeder Runde, Endstand, Revanche

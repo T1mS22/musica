@@ -46,3 +46,56 @@ export function parsePlaylistId(input: string): number | null {
 export function isDeezerShortLink(input: string): boolean {
   return /^https?:\/\/(?:link\.deezer\.com|deezer\.page\.link|dzr\.page\.link)\//i.test(input.trim());
 }
+
+/**
+ * Words that mark a Christmas song in its title or album. Matched as whole words on accent-free
+ * lowercase text, so "Santa Monica" or "Holly" alone do not count.
+ */
+const CHRISTMAS_PATTERNS = [
+  /\bchristmas/,
+  /\bx-?mas\b/,
+  /\bweihnacht/,
+  /\bnavidad\b/,
+  /\bnoel\b/,
+  /\bjingle\b/,
+  /\bsleigh\b/,
+  /\bmistletoe\b/,
+  /\breindeer\b/,
+  /\brudolph\b/,
+  // "Santa" alone, but not places like Santa Monica or Santa Fe.
+  /\bsanta\b(?! (monica|fe|cruz|barbara|maria|ana|clara|lucia|rosa|marta|teresa|catalina)\b)/,
+  /\bsnowman\b/,
+  /\bwinter wonderland\b/,
+  /\blet it snow\b/,
+  /\bholly jolly\b/,
+  /\bsilent night\b/,
+  /\bstille nacht\b/,
+  /\btannenbaum\b/,
+  /\bchristkind/,
+  /\bnikolaus\b/,
+  /\bschneefl(o|oe)ckchen\b/,
+  /\bkling,? gl(o|oe)ckchen\b/,
+  /\bdrummer boy\b/,
+  /\bfeliz navidad\b/,
+  /\bunderneath the tree\b/,
+  /\bhappy holidays\b/,
+  /\bmerriest\b/,
+  /\bkalikimaka\b/,
+  /\bsilver bells\b/,
+  /\bdeck the halls\b/,
+  /\bjoy to the world\b/,
+  /\bo holy night\b/,
+  /\bdo you hear what i hear\b/,
+  /\bangels we have heard\b/,
+  /\bman with the bag\b/,
+  /\bpretty paper\b/,
+  /\bwrapped in red\b/,
+];
+
+export function isChristmasSong(title: string, album = ""): boolean {
+  const text = `${title} ${album}`
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+  return CHRISTMAS_PATTERNS.some((re) => re.test(text));
+}

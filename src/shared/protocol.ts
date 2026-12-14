@@ -2,17 +2,20 @@
  * Message formats and game state shared by the Svelte client and the room server.
  * The server is the single source of truth: clients only render PublicState and send ClientMessages.
  */
+import { findPreset } from "./catalog";
 
 export type QuestionMode = "artist" | "title" | "mixed";
 export type QuestionKind = "artist" | "title";
 export type Difficulty = "easy" | "medium" | "hard";
 
 export type Source =
+  | { kind: "preset"; presetId: string; name: string }
   | { kind: "genre"; genreId: number; name: string }
   | { kind: "playlist"; playlistId: number; name: string };
 
 export interface Settings {
-  source: Source;
+  /** Songs are drawn evenly from all selected sources. */
+  sources: Source[];
   rounds: number;
   clipSeconds: number;
   difficulty: Difficulty;
@@ -25,8 +28,10 @@ export const PREVIEW_SECONDS = 30;
 /** How long the answer is shown before the next round starts. */
 export const REVEAL_MS = 9000;
 
+export const MAX_SOURCES = 8;
+
 export const DEFAULT_SETTINGS: Settings = {
-  source: { kind: "genre", genreId: 0, name: "Aktuelle Charts" },
+  sources: [],
   rounds: 10,
   clipSeconds: 20,
   difficulty: "medium",
@@ -62,7 +67,10 @@ export interface RoundInfo {
 export interface PlayerResult {
   choice: number | null;
   correct: boolean;
+  /** Total points of this round, including the streak bonus. */
   points: number;
+  /** Part of `points` that came from the streak bonus. */
+  bonus: number;
   elapsedMs: number | null;
 }
 
@@ -128,19 +136,43 @@ export function sanitizeSettings(raw: unknown, fallback: Settings): Settings {
   const pick = <T>(value: unknown, allowed: readonly T[], def: T): T =>
     allowed.includes(value as T) ? (value as T) : def;
 
-  let source = fallback.source;
-  const src = s.source as Partial<Source> | undefined;
-  if (src?.kind === "genre" && Number.isInteger(src.genreId) && src.genreId! >= 0) {
-    source = { kind: "genre", genreId: src.genreId!, name: String(src.name ?? "").slice(0, 80) };
-  } else if (src?.kind === "playlist" && Number.isInteger(src.playlistId) && src.playlistId! > 0) {
-    source = { kind: "playlist", playlistId: src.playlistId!, name: String(src.name ?? "").slice(0, 120) };
-  }
-
+  const sources = Array.isArray(s.sources) ? dedupeSources(s.sources.map(sanitizeSource)) : fallback.sources;
   return {
-    source,
+    sources: sources.slice(0, MAX_SOURCES),
     rounds: pick(s.rounds, ROUND_OPTIONS, fallback.rounds),
     clipSeconds: pick(s.clipSeconds, CLIP_OPTIONS, fallback.clipSeconds),
     difficulty: pick(s.difficulty, ["easy", "medium", "hard"] as const, fallback.difficulty),
     questionMode: pick(s.questionMode, ["artist", "title", "mixed"] as const, fallback.questionMode),
   };
+}
+
+export function sourceKey(source: Source): string {
+  if (source.kind === "preset") return `preset:${source.presetId}`;
+  if (source.kind === "genre") return `genre:${source.genreId}`;
+  return `playlist:${source.playlistId}`;
+}
+
+function sanitizeSource(raw: unknown): Source | null {
+  if (!raw || typeof raw !== "object") return null;
+  const src = raw as Record<string, unknown>;
+  const name = typeof src.name === "string" ? src.name.slice(0, 120) : "";
+  if (src.kind === "preset" && typeof src.presetId === "string" && findPreset(src.presetId)) {
+    return { kind: "preset", presetId: src.presetId, name: findPreset(src.presetId)!.name };
+  }
+  if (src.kind === "genre" && Number.isInteger(src.genreId) && (src.genreId as number) >= 0) {
+    return { kind: "genre", genreId: src.genreId as number, name };
+  }
+  if (src.kind === "playlist" && Number.isInteger(src.playlistId) && (src.playlistId as number) > 0) {
+    return { kind: "playlist", playlistId: src.playlistId as number, name };
+  }
+  return null;
+}
+
+function dedupeSources(list: (Source | null)[]): Source[] {
+  const seen = new Set<string>();
+  return list.filter((s): s is Source => {
+    if (!s || seen.has(sourceKey(s))) return false;
+    seen.add(sourceKey(s));
+    return true;
+  });
 }

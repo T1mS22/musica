@@ -18,7 +18,7 @@ export const QUESTION_LABELS: Record<QuestionKind, string> = {
 };
 
 export function sourceLabel(source: Source): string {
-  if (source.kind === "playlist") return `Playlist: ${source.name || source.playlistId}`;
+  if (source.kind === "playlist") return source.name || `Playlist ${source.playlistId}`;
   return source.name || "Genre";
 }
 

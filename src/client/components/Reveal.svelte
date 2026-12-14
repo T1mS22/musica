@@ -33,6 +33,11 @@
       >
         {#if mine?.correct}
           Richtig! +{mine.points}
+          {#if mine.bonus > 0}
+            <span class="block text-sm font-medium text-white/55">
+              {mine.points - mine.bonus} für die Zeit + <span class="text-amber-300">{mine.bonus} Serien-Bonus 🔥</span>
+            </span>
+          {/if}
         {:else if !mine || mine.choice === null}
           Keine Antwort
         {:else}
@@ -78,6 +83,11 @@
           </span>
           {#if r?.correct && r.elapsedMs !== null}
             <span class="text-sm text-white/45 tabular-nums">{formatSeconds(r.elapsedMs)}</span>
+          {/if}
+          {#if r?.bonus}
+            <span class="text-xs font-semibold text-amber-300 tabular-nums" title="Serien-Bonus für richtige Antworten in Folge">
+              inkl. 🔥{r.bonus}
+            </span>
           {/if}
           <span class="w-16 text-right text-sm font-semibold tabular-nums {r?.points ? 'text-emerald-300' : 'text-white/30'}">
             +{r?.points ?? 0}

@@ -27,7 +27,7 @@
   <div class="card flex flex-col gap-5">
     <label class="block">
       <span class="label block">Dein Name</span>
-      <input class="input text-lg" bind:value={name} maxlength={MAX_NAME_LENGTH} placeholder="z. B. Tim" autocomplete="nickname" />
+      <input class="input text-lg" bind:value={name} maxlength={MAX_NAME_LENGTH} placeholder="Dein Spitzname" autocomplete="nickname" />
     </label>
 
     <button class="btn-primary py-4 text-lg" disabled={!nameOk} onclick={() => enter(newRoomCode())}>

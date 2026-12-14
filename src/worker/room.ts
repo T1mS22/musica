@@ -17,7 +17,7 @@ import {
   type ServerMessage,
   type Settings,
 } from "../shared/protocol";
-import { computePoints } from "../shared/scoring";
+import { scoreAnswer } from "../shared/scoring";
 import { prepareRounds, SetupError, type PreparedRound } from "./game-setup";
 
 /** Time between announcing a round and the clip starting, so every client can preload the audio. */
@@ -240,13 +240,16 @@ export class Room extends Server<Env> {
     for (const player of this.players.values()) {
       const answer = this.answers.get(player.id);
       const correct = answer?.choice === prepared.question.correctIndex;
-      const points = answer ? computePoints(correct, answer.elapsedMs, round.clipMs, player.streak) : 0;
+      const { points, bonus } = answer
+        ? scoreAnswer(correct, answer.elapsedMs, round.clipMs, player.streak)
+        : { points: 0, bonus: 0 };
       player.score += points;
       player.streak = correct ? player.streak + 1 : 0;
       results[player.id] = {
         choice: answer?.choice ?? null,
         correct,
         points,
+        bonus,
         elapsedMs: answer?.elapsedMs ?? null,
       };
     }

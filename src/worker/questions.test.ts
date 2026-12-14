@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeKey } from "../shared/text";
 import type { DeezerTrack } from "./deezer";
-import { buildOptions, buildPool, filterByDifficulty, pickKinds, pickOffset, pickTracks, type QuizTrack } from "./questions";
+import { buildOptions, buildPool, filterByDifficulty, pickKinds, pickOffset, pickTracksMixed, type QuizTrack } from "./questions";
 
 /** Deterministic random numbers for repeatable tests. */
 function rng(seed = 42) {
@@ -64,13 +64,37 @@ describe("filterByDifficulty", () => {
   });
 });
 
-describe("pickTracks", () => {
+describe("pickTracksMixed", () => {
   it("picks distinct tracks with at most two per artist", () => {
-    const picked = pickTracks(samplePool(), 20, rng());
+    const picked = pickTracksMixed([samplePool()], 20, rng()).map((p) => p.track);
     expect(new Set(picked.map((t) => t.id)).size).toBe(20);
     const perArtist = new Map<string, number>();
     for (const t of picked) perArtist.set(t.artistKey, (perArtist.get(t.artistKey) ?? 0) + 1);
     expect(Math.max(...perArtist.values())).toBeLessThanOrEqual(2);
+  });
+
+  it("takes about the same number of songs from every source", () => {
+    const pool = samplePool();
+    const groups = [pool.slice(0, 16), pool.slice(16, 32), pool.slice(32)];
+    for (let seed = 1; seed < 20; seed++) {
+      const picked = pickTracksMixed(groups, 10, rng(seed));
+      const counts = [0, 1, 2].map((g) => picked.filter((p) => p.group === g).length);
+      expect(picked).toHaveLength(10);
+      expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("never picks the same song twice when sources overlap", () => {
+    const pool = samplePool();
+    const picked = pickTracksMixed([pool, pool], 30, rng());
+    expect(new Set(picked.map((p) => p.track.id)).size).toBe(picked.length);
+  });
+
+  it("keeps filling from the other sources when one runs out", () => {
+    const pool = samplePool();
+    const picked = pickTracksMixed([pool.slice(0, 2), pool.slice(2)], 10, rng());
+    expect(picked).toHaveLength(10);
+    expect(picked.filter((p) => p.group === 0)).toHaveLength(2);
   });
 });
 

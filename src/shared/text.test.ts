@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayTitle, normalizeKey, parsePlaylistId } from "./text";
+import { displayTitle, isChristmasSong, normalizeKey, parsePlaylistId } from "./text";
 
 describe("displayTitle", () => {
   it("removes featured artists", () => {
@@ -36,5 +36,25 @@ describe("parsePlaylistId", () => {
   it("rejects other links", () => {
     expect(parsePlaylistId("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")).toBeNull();
     expect(parsePlaylistId("hello")).toBeNull();
+  });
+});
+
+describe("isChristmasSong", () => {
+  it("finds Christmas songs by title or album", () => {
+    expect(isChristmasSong("All I Want for Christmas Is You", "Merry Christmas")).toBe(true);
+    expect(isChristmasSong("Last Christmas")).toBe(true);
+    expect(isChristmasSong("Rockin' Around The Christmas Tree")).toBe(true);
+    expect(isChristmasSong("Santa Tell Me")).toBe(true);
+    expect(isChristmasSong("Underneath the Tree", "Wrapped in Red")).toBe(true);
+    expect(isChristmasSong("Feliz Navidad")).toBe(true);
+    expect(isChristmasSong("In der Weihnachtsbäckerei")).toBe(true);
+    expect(isChristmasSong("Snowman", "Everyday Is Christmas")).toBe(true);
+  });
+
+  it("leaves ordinary songs alone", () => {
+    expect(isChristmasSong("Santa Monica", "Everclear")).toBe(false);
+    expect(isChristmasSong("Holly", "Holly Humberstone")).toBe(false);
+    expect(isChristmasSong("Snow (Hey Oh)", "Stadium Arcadium")).toBe(false);
+    expect(isChristmasSong("The Fate of Ophelia", "The Life of a Showgirl")).toBe(false);
   });
 });

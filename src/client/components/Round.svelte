@@ -53,9 +53,9 @@
     <span class="rounded-xl bg-white/5 px-3 py-1.5 text-sm font-semibold text-white/70">
       Runde {round.index + 1} / {round.total}
     </span>
-    {#if (me?.streak ?? 0) >= 2}
+    {#if (me?.streak ?? 0) >= 1}
       <span class="animate-pop rounded-xl bg-amber-400/15 px-3 py-1.5 text-sm font-semibold text-amber-200">
-        🔥 {me?.streak}er-Serie
+        🔥 {me?.streak} richtig in Folge · +{Math.round((streakMultiplier(me?.streak ?? 0) - 1) * 100)} %
       </span>
     {/if}
   </div>
