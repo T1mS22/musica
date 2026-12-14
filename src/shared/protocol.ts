@@ -3,12 +3,17 @@
  * The server is the single source of truth: clients only render PublicState and send ClientMessages.
  */
 import { findPreset } from "./catalog";
+import type { TimelineCard } from "./timeline";
+
+export type { TimelineCard } from "./timeline";
 
 export type QuestionMode = "artist" | "title" | "mixed";
 export type QuestionKind = "artist" | "title";
 export type Difficulty = "easy" | "medium" | "hard";
 /** Pick one of four options, or type the answer. */
 export type AnswerMode = "choice" | "text";
+/** The classic quiz, or placing songs on a timeline by release year. */
+export type GameMode = "quiz" | "timeline";
 
 export type Source =
   | { kind: "preset"; presetId: string; name: string }
@@ -16,6 +21,7 @@ export type Source =
   | { kind: "playlist"; playlistId: number; name: string };
 
 export interface Settings {
+  gameMode: GameMode;
   /** Songs are drawn evenly from all selected sources. */
   sources: Source[];
   rounds: number;
@@ -23,6 +29,8 @@ export interface Settings {
   difficulty: Difficulty;
   questionMode: QuestionMode;
   answerMode: AnswerMode;
+  /** Timeline mode: whoever first has this many cards wins. */
+  timelineGoal: number;
 }
 
 export const ROUND_OPTIONS = [5, 10, 15, 20] as const;
@@ -33,13 +41,19 @@ export const REVEAL_MS = 9000;
 
 export const MAX_SOURCES = 8;
 
+export const TIMELINE_GOALS = [5, 8, 10, 12] as const;
+/** Bonus points a joker costs: the song stays in the timeline even if placed wrong. */
+export const JOKER_COST = 2;
+
 export const DEFAULT_SETTINGS: Settings = {
+  gameMode: "quiz",
   sources: [],
   rounds: 10,
   clipSeconds: 20,
   difficulty: "medium",
   questionMode: "mixed",
   answerMode: "choice",
+  timelineGoal: 10,
 };
 
 export type Phase = "lobby" | "loading" | "playing" | "reveal" | "finished";
@@ -52,11 +66,17 @@ export interface PublicPlayer {
   connected: boolean;
   /** Whether the player has answered the current round. */
   answered: boolean;
+  /** Timeline mode: cards in the player's timeline. */
+  cards: number;
+  /** Timeline mode: bonus points for naming the song, spent on jokers. */
+  tokens: number;
 }
 
 export interface RoundInfo {
+  mode: GameMode;
   /** Zero-based round number. */
   index: number;
+  /** Timeline mode: the most rounds there can be; the game usually ends earlier. */
   total: number;
   kind: QuestionKind;
   answerMode: AnswerMode;
@@ -80,6 +100,21 @@ export interface PlayerResult {
   /** Part of `points` that came from the streak bonus. */
   bonus: number;
   elapsedMs: number | null;
+  /** Timeline mode: the gap the song was placed in, see `isCorrectSlot`. */
+  slot: number | null;
+  /** Timeline mode: a joker was spent, so the song stays even if placed wrong. */
+  joker: boolean;
+  /** Timeline mode: the typed artist and title, if any. */
+  guess: Guess | null;
+  /** Timeline mode: artist and title were both right, worth one bonus point. */
+  guessCorrect: boolean;
+}
+
+export interface Guess {
+  artist: string;
+  title: string;
+  artistCorrect: boolean;
+  titleCorrect: boolean;
 }
 
 export interface TrackInfo {
@@ -92,6 +127,7 @@ export interface TrackInfo {
 }
 
 export interface RevealInfo {
+  mode: GameMode;
   index: number;
   total: number;
   kind: QuestionKind;
@@ -100,7 +136,11 @@ export interface RevealInfo {
   /** -1 when answers are typed. */
   correctIndex: number;
   track: TrackInfo;
+  /** Timeline mode: the song's original release year. */
+  year: number | null;
   results: Record<string, PlayerResult>;
+  /** Whether the game ends after this round. */
+  last: boolean;
   /** Server timestamp (ms) at which the next round starts automatically. */
   nextAt: number;
 }
@@ -114,6 +154,8 @@ export interface PublicState {
   round: RoundInfo | null;
   reveal: RevealInfo | null;
   history: RevealInfo[];
+  /** Timeline mode: every player's timeline, oldest song first. */
+  timelines: Record<string, TimelineCard[]>;
   /** Loading or error message shown in the lobby. */
   message: { kind: "info" | "error"; text: string } | null;
 }
@@ -123,7 +165,20 @@ export type ClientMessage =
   | { type: "rename"; name: string }
   | { type: "updateSettings"; settings: Settings }
   | { type: "start" }
-  | { type: "answer"; round: number; choice?: number; text?: string; elapsedMs: number }
+  | {
+      type: "answer";
+      round: number;
+      choice?: number;
+      /** The typed answer in the quiz. */
+      text?: string;
+      /** Timeline mode: the optional guess for the bonus point. */
+      artist?: string;
+      title?: string;
+      /** Timeline mode: the gap in the player's timeline. */
+      slot?: number;
+      joker?: boolean;
+      elapsedMs: number;
+    }
   | { type: "next" }
   | { type: "rematch" }
   | { type: "toLobby" };
@@ -148,12 +203,14 @@ export function sanitizeSettings(raw: unknown, fallback: Settings): Settings {
 
   const sources = Array.isArray(s.sources) ? dedupeSources(s.sources.map(sanitizeSource)) : fallback.sources;
   return {
+    gameMode: pick(s.gameMode, ["quiz", "timeline"] as const, fallback.gameMode),
     sources: sources.slice(0, MAX_SOURCES),
     rounds: pick(s.rounds, ROUND_OPTIONS, fallback.rounds),
     clipSeconds: pick(s.clipSeconds, CLIP_OPTIONS, fallback.clipSeconds),
     difficulty: pick(s.difficulty, ["easy", "medium", "hard"] as const, fallback.difficulty),
     questionMode: pick(s.questionMode, ["artist", "title", "mixed"] as const, fallback.questionMode),
     answerMode: pick(s.answerMode, ["choice", "text"] as const, fallback.answerMode),
+    timelineGoal: pick(s.timelineGoal, TIMELINE_GOALS, fallback.timelineGoal),
   };
 }
 

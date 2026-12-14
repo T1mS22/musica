@@ -9,6 +9,9 @@
   import Logo from "./Logo.svelte";
   import Reveal from "./Reveal.svelte";
   import Round from "./Round.svelte";
+  import TimelineFinished from "./TimelineFinished.svelte";
+  import TimelineReveal from "./TimelineReveal.svelte";
+  import TimelineRound from "./TimelineRound.svelte";
 
   let { code }: { code: string } = $props();
 
@@ -88,11 +91,23 @@
     {:else if conn.state.phase === "lobby" || conn.state.phase === "loading"}
       <Lobby game={conn.state} {conn} />
     {:else if conn.state.phase === "playing" && conn.state.round}
-      <Round game={conn.state} round={conn.state.round} {conn} {clipStart} />
+      {#if conn.state.round.mode === "timeline"}
+        <TimelineRound game={conn.state} round={conn.state.round} {conn} {clipStart} />
+      {:else}
+        <Round game={conn.state} round={conn.state.round} {conn} {clipStart} />
+      {/if}
     {:else if conn.state.phase === "reveal" && conn.state.reveal}
-      <Reveal game={conn.state} reveal={conn.state.reveal} {conn} />
+      {#if conn.state.reveal.mode === "timeline"}
+        <TimelineReveal game={conn.state} reveal={conn.state.reveal} {conn} />
+      {:else}
+        <Reveal game={conn.state} reveal={conn.state.reveal} {conn} />
+      {/if}
     {:else if conn.state.phase === "finished"}
-      <Finished game={conn.state} {conn} />
+      {#if conn.state.settings.gameMode === "timeline"}
+        <TimelineFinished game={conn.state} {conn} />
+      {:else}
+        <Finished game={conn.state} {conn} />
+      {/if}
     {/if}
   </div>
 {/if}

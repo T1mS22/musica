@@ -5,6 +5,7 @@
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
 import {
   DEFAULT_SETTINGS,
+  JOKER_COST,
   REVEAL_MS,
   sanitizeName,
   sanitizeSettings,
@@ -19,7 +20,8 @@ import {
 } from "../shared/protocol";
 import { scoreAnswer } from "../shared/scoring";
 import { isTextAnswerCorrect, MAX_TEXT_ANSWER_LENGTH } from "../shared/text";
-import { prepareRounds, SetupError, type PreparedRound } from "./game-setup";
+import { insertCard, isCorrectSlot, type TimelineCard } from "../shared/timeline";
+import { prepareRounds, prepareTimeline, SetupError, toCard, type PreparedRound } from "./game-setup";
 
 /** Time between announcing a round and the clip starting, so every client can preload the audio. */
 const LEAD_MS = 3000;
@@ -33,13 +35,22 @@ interface Player {
   name: string;
   score: number;
   streak: number;
+  /** Timeline mode: the player's timeline, oldest song first. */
+  cards: TimelineCard[];
+  /** Timeline mode: bonus points for naming songs, spent on jokers. */
+  tokens: number;
   connections: Set<string>;
   joinedAt: number;
 }
 
 interface Answer {
   choice: number | null;
+  /** The typed answer in the quiz. */
   text: string | null;
+  /** Timeline mode: the optional guess for the bonus point. */
+  guess: { artist: string; title: string } | null;
+  slot: number | null;
+  joker: boolean;
   elapsedMs: number;
 }
 
@@ -55,6 +66,8 @@ export class Room extends Server<Env> {
   private players = new Map<string, Player>();
   private settings: Settings = DEFAULT_SETTINGS;
   private rounds: PreparedRound[] = [];
+  /** Timeline mode: start cards left for players who join during the game. */
+  private startCards: TimelineCard[] = [];
   private roundIndex = -1;
   private round: RoundInfo | null = null;
   private answers = new Map<string, Answer>();
@@ -77,8 +90,18 @@ export class Room extends Server<Env> {
 
     let player = this.players.get(playerId);
     if (!player) {
-      player = { id: playerId, name, score: 0, streak: 0, connections: new Set(), joinedAt: Date.now() };
+      player = {
+        id: playerId,
+        name,
+        score: 0,
+        streak: 0,
+        cards: [],
+        tokens: 0,
+        connections: new Set(),
+        joinedAt: Date.now(),
+      };
       this.players.set(playerId, player);
+      if (this.phase === "playing" || this.phase === "reveal") this.dealStartCard(player);
     }
     player.name = name;
     player.connections.add(conn.id);
@@ -165,19 +188,28 @@ export class Room extends Server<Env> {
     this.round = null;
     this.reveal = null;
     this.history = [];
-    for (const p of this.players.values()) {
-      p.score = 0;
-      p.streak = 0;
-    }
+    for (const p of this.players.values()) this.resetPlayer(p);
     // Players who left during the last game are dropped now.
     for (const [id, p] of this.players) if (p.connections.size === 0) this.players.delete(id);
     this.broadcastState();
 
     try {
-      const rounds = await prepareRounds(this.settings);
-      if (token !== this.gameToken) return;
-      if (rounds.length === 0) throw new SetupError("Es konnten keine Fragen erstellt werden.");
-      this.rounds = rounds;
+      if (this.settings.gameMode === "timeline") {
+        const setup = await prepareTimeline(this.settings, this.players.size, (text) => {
+          if (token !== this.gameToken) return;
+          this.message = { kind: "info", text };
+          this.broadcastState();
+        });
+        if (token !== this.gameToken) return;
+        this.rounds = setup.rounds;
+        this.startCards = setup.startCards;
+        for (const p of this.players.values()) this.dealStartCard(p);
+      } else {
+        const rounds = await prepareRounds(this.settings);
+        if (token !== this.gameToken) return;
+        this.rounds = rounds;
+      }
+      if (this.rounds.length === 0) throw new SetupError("Es konnten keine Fragen erstellt werden.");
       this.message = null;
       this.startRound(0);
     } catch (err) {
@@ -195,11 +227,13 @@ export class Room extends Server<Env> {
     this.answers.clear();
     this.reveal = null;
     this.phase = "playing";
+    const timeline = this.settings.gameMode === "timeline";
     this.round = {
+      mode: this.settings.gameMode,
       index,
       total: this.rounds.length,
       kind: prepared.question.kind,
-      answerMode: this.settings.answerMode,
+      answerMode: timeline ? "text" : this.settings.answerMode,
       options: prepared.question.options,
       previewUrl: prepared.track.preview,
       startAt: Date.now() + LEAD_MS,
@@ -216,9 +250,19 @@ export class Room extends Server<Env> {
     if (this.answers.has(player.id)) return;
     let choice: number | null = null;
     let text: string | null = null;
-    if (round.answerMode === "text") {
+    let slot: number | null = null;
+    let joker = false;
+    let guess: Answer["guess"] = null;
+    if (round.mode === "timeline") {
+      if (!Number.isInteger(msg.slot) || msg.slot! < 0 || msg.slot! > player.cards.length) return;
+      slot = msg.slot!;
+      joker = msg.joker === true && player.tokens >= JOKER_COST;
+      const artist = typeof msg.artist === "string" ? cleanText(msg.artist) : "";
+      const title = typeof msg.title === "string" ? cleanText(msg.title) : "";
+      if (artist || title) guess = { artist, title };
+    } else if (round.answerMode === "text") {
       if (typeof msg.text !== "string") return;
-      text = msg.text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT_ANSWER_LENGTH);
+      text = cleanText(msg.text);
       if (!text) return;
     } else {
       if (!Number.isInteger(msg.choice) || msg.choice! < 0 || msg.choice! >= round.options.length) return;
@@ -231,7 +275,7 @@ export class Room extends Server<Env> {
     // It may never claim to be faster than 0 or slower than the server saw.
     const clientElapsed = Number.isFinite(msg.elapsedMs) ? msg.elapsedMs : serverElapsed;
     const elapsedMs = Math.round(Math.min(Math.max(clientElapsed, 0), serverElapsed, round.clipMs));
-    this.answers.set(player.id, { choice, text, elapsedMs });
+    this.answers.set(player.id, { choice, text, guess, slot, joker, elapsedMs });
     this.broadcastState();
     this.maybeEndRoundEarly();
   }
@@ -248,6 +292,31 @@ export class Room extends Server<Env> {
     const prepared = this.rounds[this.roundIndex];
     if (this.phase !== "playing" || !round || !prepared) return;
 
+    const results =
+      round.mode === "timeline" ? this.scoreTimelineRound(prepared) : this.scoreQuizRound(round, prepared);
+    const { track } = prepared;
+    const goalReached = [...this.players.values()].some((p) => p.cards.length >= this.settings.timelineGoal);
+    this.reveal = {
+      mode: round.mode,
+      index: round.index,
+      total: round.total,
+      kind: round.kind,
+      answerMode: round.answerMode,
+      options: round.options,
+      correctIndex: prepared.question.correctIndex,
+      track: { id: track.id, title: track.title, artist: track.artist, album: track.album, cover: track.cover, link: track.link },
+      year: prepared.year,
+      results,
+      last: round.index + 1 >= this.rounds.length || (round.mode === "timeline" && goalReached),
+      nextAt: Date.now() + REVEAL_MS,
+    };
+    this.history.push(this.reveal);
+    this.phase = "reveal";
+    this.setTimer(() => this.advance(), REVEAL_MS);
+    this.broadcastState();
+  }
+
+  private scoreQuizRound(round: RoundInfo, prepared: PreparedRound): Record<string, PlayerResult> {
     const results: Record<string, PlayerResult> = {};
     for (const player of this.players.values()) {
       const answer = this.answers.get(player.id);
@@ -268,30 +337,60 @@ export class Room extends Server<Env> {
         points,
         bonus,
         elapsedMs: answer?.elapsedMs ?? null,
+        slot: null,
+        joker: false,
+        guess: null,
+        guessCorrect: false,
       };
     }
+    return results;
+  }
 
-    const { track } = prepared;
-    this.reveal = {
-      index: round.index,
-      total: round.total,
-      kind: round.kind,
-      answerMode: round.answerMode,
-      options: round.options,
-      correctIndex: prepared.question.correctIndex,
-      track: { id: track.id, title: track.title, artist: track.artist, album: track.album, cover: track.cover, link: track.link },
-      results,
-      nextAt: Date.now() + REVEAL_MS,
-    };
-    this.history.push(this.reveal);
-    this.phase = "reveal";
-    this.setTimer(() => this.advance(), REVEAL_MS);
-    this.broadcastState();
+  /**
+   * A song placed in the right gap stays in the timeline; with a joker it stays anyway (at its
+   * correct place). Naming both artist and title earns a bonus point.
+   */
+  private scoreTimelineRound(prepared: PreparedRound): Record<string, PlayerResult> {
+    const year = prepared.year ?? 0;
+    const card = toCard(prepared.track, year);
+    const results: Record<string, PlayerResult> = {};
+    for (const player of this.players.values()) {
+      const answer = this.answers.get(player.id);
+      const slot = answer?.slot ?? null;
+      const correct = slot !== null && isCorrectSlot(player.cards, slot, year);
+      const joker = slot !== null && !!answer?.joker && player.tokens >= JOKER_COST;
+      if (joker) player.tokens -= JOKER_COST;
+      if (slot !== null && (correct || joker)) player.cards = insertCard(player.cards, card, slot);
+      const typed = answer?.guess;
+      const guess = typed
+        ? {
+            ...typed,
+            artistCorrect: !!typed.artist && isTextAnswerCorrect(typed.artist, prepared.guess?.artists ?? []),
+            titleCorrect: !!typed.title && isTextAnswerCorrect(typed.title, prepared.guess?.titles ?? []),
+          }
+        : null;
+      const guessCorrect = !!guess?.artistCorrect && !!guess.titleCorrect;
+      if (guessCorrect) player.tokens += 1;
+      player.streak = correct ? player.streak + 1 : 0;
+      results[player.id] = {
+        choice: null,
+        text: null,
+        correct,
+        points: 0,
+        bonus: 0,
+        elapsedMs: answer?.elapsedMs ?? null,
+        slot,
+        joker,
+        guess,
+        guessCorrect,
+      };
+    }
+    return results;
   }
 
   private advance() {
     if (this.phase !== "reveal") return;
-    if (this.roundIndex + 1 < this.rounds.length) {
+    if (!this.reveal?.last) {
       this.startRound(this.roundIndex + 1);
     } else {
       this.clearTimer();
@@ -306,6 +405,7 @@ export class Room extends Server<Env> {
     this.clearTimer();
     this.phase = "lobby";
     this.rounds = [];
+    this.startCards = [];
     this.roundIndex = -1;
     this.round = null;
     this.reveal = null;
@@ -314,9 +414,22 @@ export class Room extends Server<Env> {
     this.message = null;
     for (const [id, p] of this.players) {
       if (p.connections.size === 0) this.players.delete(id);
-      p.score = 0;
-      p.streak = 0;
+      this.resetPlayer(p);
     }
+  }
+
+  private resetPlayer(p: Player) {
+    p.score = 0;
+    p.streak = 0;
+    p.cards = [];
+    p.tokens = 0;
+  }
+
+  /** Timeline mode: every player starts with one song that is already revealed. */
+  private dealStartCard(p: Player) {
+    if (this.settings.gameMode !== "timeline" || p.cards.length > 0) return;
+    const card = this.startCards.shift();
+    if (card) p.cards = [card];
   }
 
   // ---- helpers -----------------------------------------------------------------------------
@@ -359,11 +472,15 @@ export class Room extends Server<Env> {
           streak: p.streak,
           connected: p.connections.size > 0,
           answered: this.phase === "playing" && this.answers.has(p.id),
+          cards: p.cards.length,
+          tokens: p.tokens,
         })),
       settings: this.settings,
       round: this.phase === "playing" ? this.round : null,
       reveal: this.phase === "reveal" ? this.reveal : null,
       history: this.history,
+      timelines:
+        this.settings.gameMode === "timeline" ? Object.fromEntries([...this.players.values()].map((p) => [p.id, p.cards])) : {},
       message: this.message,
     };
   }
@@ -376,4 +493,8 @@ export class Room extends Server<Env> {
   private send(conn: Connection, msg: ServerMessage) {
     conn.send(JSON.stringify(msg));
   }
+}
+
+function cleanText(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT_ANSWER_LENGTH);
 }

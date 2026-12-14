@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { CLIP_OPTIONS, ROUND_OPTIONS, type PublicState, type Settings } from "../../shared/protocol";
+  import { CLIP_OPTIONS, JOKER_COST, ROUND_OPTIONS, TIMELINE_GOALS, type PublicState, type Settings } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
-  import { ANSWER_LABELS, DIFFICULTY_LABELS, MODE_LABELS } from "../lib/labels";
+  import { ANSWER_LABELS, DIFFICULTY_LABELS, GAME_MODE_LABELS, MODE_LABELS } from "../lib/labels";
   import PlayerList from "./PlayerList.svelte";
   import SourcePicker from "./SourcePicker.svelte";
 
@@ -20,6 +20,7 @@
   let draft = $state<Settings | null>(null);
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
   const settings = $derived(draft ?? game.settings);
+  const timeline = $derived(settings.gameMode === "timeline");
 
   function update(patch: Partial<Settings>) {
     draft = { ...settings, ...patch };
@@ -65,9 +66,53 @@
       {/if}
     </div>
 
+    <div>
+      <p class="label">Spielmodus</p>
+      <div class="grid gap-2 sm:grid-cols-2">
+        {#each Object.entries(GAME_MODE_LABELS) as [mode, { label, hint }] (mode)}
+          <button
+            class="rounded-2xl border-2 px-4 py-3 text-left transition {settings.gameMode === mode
+              ? 'border-pink-400/80 bg-pink-500/10'
+              : 'border-white/10 bg-white/[0.03] enabled:hover:bg-white/[0.07]'}"
+            aria-pressed={settings.gameMode === mode}
+            disabled={!editable}
+            onclick={() => update({ gameMode: mode as Settings["gameMode"] })}
+          >
+            <span class="block text-lg font-bold">{mode === "timeline" ? "📅" : "🎤"} {label}</span>
+            <span class="mt-0.5 block text-sm text-white/55">{hint}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+
     <SourcePicker sources={settings.sources} {editable} onchange={(sources) => update({ sources })} />
+    {#if timeline}
+      <p class="-mt-3 text-sm text-white/45">
+        Am besten Jahrzehnte mischen. Es kommen nur Songs ins Spiel, deren Erscheinungsjahr gesichert ist.
+      </p>
+    {/if}
 
     <div class="grid gap-6 sm:grid-cols-2">
+      {#if timeline}
+        <div>
+          <p class="label">Ziel</p>
+          <div class="flex flex-wrap gap-2">
+            {#each TIMELINE_GOALS as n (n)}
+              <button
+                class="chip"
+                class:chip-active={settings.timelineGoal === n}
+                disabled={!editable}
+                onclick={() => update({ timelineGoal: n })}
+              >
+                {n} Karten
+              </button>
+            {/each}
+          </div>
+          <p class="mt-2 text-sm text-white/45">
+            Interpret und Titel erkannt: +1 ⭐. Für {JOKER_COST} ⭐ bleibt eine Karte auch falsch eingeordnet liegen.
+          </p>
+        </div>
+      {:else}
       <div>
         <p class="label">Runden</p>
         <div class="flex flex-wrap gap-2">
@@ -78,6 +123,7 @@
           {/each}
         </div>
       </div>
+      {/if}
       <div>
         <p class="label">Cliplänge</p>
         <div class="flex flex-wrap gap-2">
@@ -88,6 +134,7 @@
           {/each}
         </div>
       </div>
+      {#if !timeline}
       <div>
         <p class="label">Fragenart</p>
         <div class="flex flex-wrap gap-2">
@@ -103,6 +150,7 @@
           {/each}
         </div>
       </div>
+      {/if}
       <div>
         <p class="label">Schwierigkeit</p>
         <div class="flex flex-wrap gap-2">
@@ -119,6 +167,7 @@
         </div>
         <p class="mt-2 text-sm text-white/45">{DIFFICULTY_LABELS[settings.difficulty].hint}</p>
       </div>
+      {#if !timeline}
       <div>
         <p class="label">Antworten</p>
         <div class="flex flex-wrap gap-2">
@@ -135,6 +184,7 @@
         </div>
         <p class="mt-2 text-sm text-white/45">{ANSWER_LABELS[settings.answerMode].hint}</p>
       </div>
+      {/if}
     </div>
 
     <div class="mt-auto flex flex-col gap-3 border-t border-white/10 pt-5">

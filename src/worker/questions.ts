@@ -23,6 +23,7 @@ export interface QuizTrack {
   link: string;
   rank: number;
   preview: string;
+  isrc: string;
 }
 
 export interface Question {
@@ -55,6 +56,7 @@ export function toQuizTrack(t: DeezerTrack): QuizTrack | null {
     link: t.link,
     rank: t.rank ?? 0,
     preview: t.preview,
+    isrc: t.isrc ?? "",
   };
 }
 

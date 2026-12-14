@@ -3,6 +3,8 @@
 Ein kleines Song-Quiz im Browser: Ein 30-Sekunden-Ausschnitt läuft bei allen gleichzeitig,
 wer schneller den richtigen Interpreten oder Titel erkennt, bekommt mehr Punkte.
 Jeder spielt auf seinem eigenen Gerät, z. B. nebenbei im Discord-Sprachkanal.
+Im Modus **Zeitstrahl** ordnet jeder die Songs stattdessen nach Erscheinungsjahr in seinen
+eigenen Zeitstrahl ein.
 
 Konzept, Entscheidungen und Fahrplan: [docs/KONZEPT.md](docs/KONZEPT.md)
 
@@ -25,6 +27,7 @@ mit dem Raumlink öffnen (jeder Tab ist ein eigener Spieler).
 | `npm run check` | Typprüfung für Svelte-App und Worker |
 | `npm run build` | Produktions-Build nach `.cloudflare/output` |
 | `npm run deploy` | Build und Veröffentlichung auf Cloudflare (`cf deploy`, braucht Login) |
+| `node scripts/build-years.ts` | Erscheinungsjahre der Kategorien neu von MusicBrainz holen (dauert, setzt nach Abbruch fort) |
 
 ## Aufbau
 
@@ -32,11 +35,14 @@ mit dem Raumlink öffnen (jeder Tab ist ein eigener Spieler).
 src/
   client/   Svelte-5-App (Start, Lobby, Runde, Auflösung, Endstand)
   worker/   Cloudflare Worker: Deezer-Proxy (/api) und Spielraum (Durable Object "Room")
-  shared/   Nachrichtenformate, Punkteberechnung, Textabgleich
+  shared/   Nachrichtenformate, Punkteberechnung, Textabgleich, Zeitstrahl-Regeln
+scripts/    build-years.ts: Jahrestabelle src/worker/years.json für den Zeitstrahl
 cloudflare.config.ts   Worker-Konfiguration (Assets, Durable Object)
 ```
 
 - Musik: öffentliche Deezer-API (30-Sekunden-Vorschauen, kein API-Key).
+- Erscheinungsjahre: MusicBrainz (über die ISRC), weil Deezer oft das Datum einer späteren
+  Compilation oder eines Remasters liefert.
 - Jeder Spielraum ist ein Durable Object, das per WebSocket (PartyServer/PartySocket) mit den
   Browsern spricht. Der Server wählt die Songs aus, kennt die richtigen Antworten und
   berechnet die Punkte. Die Browser spielen den Clip lokal und zeitgleich ab
