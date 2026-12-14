@@ -147,12 +147,21 @@ Weitere technische Details:
 - Jeder spielt am **Handy als Controller**, beitreten per QR-Code.
 - **Buzzer-Modus:** Wer zuerst drückt, darf antworten (Multiple Choice oder mündlich, der Host entscheidet). Bei einer falschen Antwort ist der Nächste dran.
 
-### Version 4: „Digitales Hitster“ (Bonusfragen)
-- Erscheinungsjahr schätzen: Punkte nach Abstand (genau = voll, ±1 Jahr = viel, ±5 Jahre = wenig)
-- Jahrzehnt erraten (Multiple Choice)
-- Album erraten
-- Zeitstrahl-Modus wie bei Hitster: den Song in die eigene Zeitleiste einsortieren, wer zuerst N Karten hat, gewinnt
-- Hinweis: Deezer liefert das Erscheinungsdatum des **Albums**. Bei Best-of-Alben und Remastern ist das oft falsch. Dafür braucht es eine Prüfung oder eine eigene Datenquelle, z. B. MusicBrainz über die ISRC.
+### Version 4: Spielmodus „Zeitstrahl“ (in Arbeit, Branch `zeitstrahl`)
+- In der Lobby wählbar: **Quiz** oder **Zeitstrahl**. Der Name ist bewusst eigenständig, die Spielidee (Songs nach Jahr ordnen) ist frei, „Hitster“ als Name nicht.
+- Alle spielen gleichzeitig, jeder baut seinen **eigenen Zeitstrahl**. Jeder startet mit einer offenen Karte (Jahr, Titel, Interpret).
+- Pro Runde läuft ein Song. Man zieht ihn in die passende Lücke (oder tippt auf „＋ hier“, ▲/▼ zum Feinschieben). Richtig eingeordnet: Die Karte bleibt. Falsch: Sie ist weg.
+- Songs aus **demselben Jahr** dürfen davor oder dahinter liegen.
+- **Bonus:** Zwei optionale Felder, Interpret und Titel (Enter springt vom Interpreten zum Titel, danach legt Enter fest). Nur wenn **beides** stimmt, gibt es +1 ⭐. Gleiche Toleranz wie beim Freitext. Zwei Felder statt einem, weil sich „Interpret – Titel“ in einem Feld nicht sicher trennen lässt (Leerzeichen und Bindestriche stecken oft in Namen und Titeln selbst).
+- **Joker für 2 ⭐:** Vor dem Festlegen einsetzen, dann bleibt die Karte auch bei falscher Position (sie wird an die richtige Stelle sortiert). Die Kosten fallen an, sobald er eingesetzt ist.
+- Ziel einstellbar (5/8/10/12 Karten). Wer es zuerst erreicht, gewinnt; schaffen es mehrere in derselben Runde, entscheiden die Karten, dann die ⭐. Höchstens 3 Runden pro Zielkarte, damit das Spiel sicher endet.
+- Läuft die Zeit ab, zählt eine schon gelegte Karte als festgelegt.
+- **Erscheinungsjahre:** Deezer datiert Songs nach dem Album, oft eine Compilation oder ein Remaster („Billie Jean“ → 2009). Deshalb kommen die Jahre von **MusicBrainz**:
+  - Für die Kategorien sind sie vorberechnet in `src/worker/years.json` (`node scripts/build-years.ts`). Erst über die ISRC (20 pro Suchanfrage, wenige Minuten), dann zusätzlich über Interpret + Titel, damit Remaster, Live-Versionen und Neuaufnahmen das Originaljahr bekommen (eine Anfrage pro Song, je nach MusicBrainz-Auslastung eine bis mehrere Stunden; der Fortschritt wird zwischengespeichert). Beim Titel-Abgleich zählen nur offizielle Releases mit Datum, weil Bootlegs und falsch zugeordnete Compilations sonst zu frühe Jahre liefern („Billie Jean“ → 1978). Das ISRC-Jahr wird nur vorgezogen, wenn mindestens zwei offizielle Releases das frühere Jahr belegen; ohne ISRC-Jahr gilt das früheste offizielle Release. Ein paar bekannte Ausreißer sind im Skript fest korrigiert.
+  - Songs aus eigenen Playlists oder Genres, die nicht in der Tabelle stehen, werden beim Spielstart live über die ISRC nachgeschlagen (höchstens 20 Sekunden). Songs ohne gesichertes Jahr kommen nicht ins Spiel.
+  - Stichprobe: Bei den Jahrzehnt-Playlists liegen ca. 97 % der Songs im passenden Jahrzehnt (nur ISRC: ca. 92 %); der Rest sind überwiegend tatsächlich ältere oder neuere Songs in der Playlist.
+- **Später:** Gemeinschaftsmodus (ein gemeinsamer Zeitstrahl, an dem alle bauen). Die Jahrestabelle ab und zu neu bauen, wenn sich die Redaktions-Playlists ändern.
+- **Verworfen:** Erscheinungsjahr nur schätzen (ohne Zeitstrahl).
 
 ### Weitere Ideen
 - Als **Discord-Activity** einbinden (Embedded App SDK): Das Spiel läuft dann direkt im Discord-Sprachkanal.

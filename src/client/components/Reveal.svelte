@@ -8,7 +8,7 @@
   const isHost = $derived(game.hostId === conn.playerId);
   const mine = $derived(reveal.results[conn.playerId]);
   const iAnswered = $derived(mine?.choice != null || !!mine?.text);
-  const isLast = $derived(reveal.index + 1 >= reveal.total);
+  const isLast = $derived(reveal.last);
   const ranking = $derived([...game.players].sort((a, b) => b.score - a.score));
 
   let now = $state(Date.now());

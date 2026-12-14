@@ -20,6 +20,8 @@ export interface DeezerTrack {
   title_short: string;
   rank: number;
   preview: string;
+  /** Identifies the recording; used to look up the original release year. */
+  isrc?: string;
   link: string;
   artist: DeezerArtist;
   album: { id: number; title: string; cover_medium?: string; cover_big?: string };

@@ -3,6 +3,7 @@
  */
 import { findPreset } from "../shared/catalog";
 import type { Settings, Source } from "../shared/protocol";
+import type { TimelineCard } from "../shared/timeline";
 import { displayTitle, isChristmasSong } from "../shared/text";
 import { getArtistTop, getChartTracks, getPlaylistTracks, getRelatedArtists, getTrack, mapLimit, type DeezerTrack } from "./deezer";
 import {
@@ -12,10 +13,12 @@ import {
   pickKinds,
   pickOffset,
   pickTracksMixed,
+  shuffle,
   type Question,
   type QuizTrack,
   type Rng,
 } from "./questions";
+import { knownYear, lookupYears, songKey } from "./years";
 
 /** For genres the chart alone is all hits; top songs of chart artists add less known tracks. */
 const GENRE_EXTRA_ARTISTS = 15;
@@ -27,7 +30,21 @@ const MIN_OPTION_POOL = 12;
 export interface PreparedRound {
   track: QuizTrack;
   question: Question;
+  /** Timeline mode: the original release year. */
+  year: number | null;
+  /** Timeline mode: typed answers that count for the bonus point. */
+  guess?: { artists: string[]; titles: string[] };
 }
+
+/** Timeline mode: at most this many rounds per card needed to win, in case nobody gets there. */
+const TIMELINE_ROUNDS_PER_GOAL_CARD = 3;
+const MAX_TIMELINE_ROUNDS = 36;
+const MIN_TIMELINE_ROUNDS = 5;
+/** Start cards for players who join during the game. */
+const SPARE_START_CARDS = 4;
+/** How long and for how many songs the setup may look up years that are not in the table. */
+const LIVE_YEAR_BUDGET_MS = 20_000;
+const MAX_LIVE_LOOKUPS = 200;
 
 export class SetupError extends Error {}
 
@@ -124,7 +141,67 @@ export async function prepareRounds(settings: Settings, rng: Rng = Math.random):
       });
       return { order: i, track, question: { kind, options, correctIndex, accepted, offsetSec } };
     },
-  ).then((prepared) => prepared.sort((a, b) => a.order - b.order).map(({ track, question }) => ({ track, question })));
+  ).then((prepared) =>
+    prepared.sort((a, b) => a.order - b.order).map(({ track, question }) => ({ track, question, year: null })),
+  );
+}
+
+export interface TimelineSetup {
+  rounds: PreparedRound[];
+  /** One per player, the rest for players who join later. */
+  startCards: TimelineCard[];
+}
+
+/**
+ * Picks songs with a reliable release year: from the year table first, then by live lookups
+ * for songs it does not know, within a time budget.
+ */
+export async function prepareTimeline(
+  settings: Settings,
+  playerCount: number,
+  onProgress: (text: string) => void = () => {},
+  rng: Rng = Math.random,
+): Promise<TimelineSetup> {
+  const sources = await loadSources(settings);
+  const maxRounds = Math.min(settings.timelineGoal * TIMELINE_ROUNDS_PER_GOAL_CARD, MAX_TIMELINE_ROUNDS);
+  const needed = maxRounds + playerCount + SPARE_START_CARDS;
+  const share = Math.ceil(needed / sources.length);
+  const hasYear = (t: QuizTrack) => (knownYear(t) ?? 0) > 0;
+  const datedCount = () => new Set(sources.flatMap((s) => s.tracks.filter(hasYear).map((t) => songKey(t)))).size;
+
+  // Songs that were never looked up (e.g. from a user's playlist): look up the likely picks first.
+  if (datedCount() < needed * 1.5) {
+    onProgress("Erscheinungsjahre werden nachgeschlagen …");
+    const likely = sources.flatMap((s) => filterByDifficulty(s.tracks, settings.difficulty, share * 2));
+    await lookupYears(shuffle(likely, rng).slice(0, MAX_LIVE_LOOKUPS), Date.now() + LIVE_YEAR_BUDGET_MS);
+  }
+
+  const candidates = sources.map((s) => filterByDifficulty(s.tracks.filter(hasYear), settings.difficulty, share));
+  const dated = pickTracksMixed(candidates, needed, rng).map(({ track }) => ({ track, year: knownYear(track)! }));
+
+  if (dated.length < playerCount + MIN_TIMELINE_ROUNDS) {
+    throw new SetupError(
+      `Nur ${dated.length} Songs haben ein gesichertes Erscheinungsjahr. Nimm eine Kategorie dazu, z. B. ein Jahrzehnt.`,
+    );
+  }
+  const roundCount = Math.min(maxRounds, dated.length - playerCount);
+  const rounds = await mapLimit(
+    dated.slice(0, roundCount).map((d, i) => ({ ...d, i })),
+    4,
+    async ({ track, year, i }) => {
+      const contributors = await loadContributors(track);
+      const guess = { artists: [track.artist, ...contributors], titles: [track.title, track.fullTitle] };
+      const offsetSec = pickOffset(settings.difficulty, settings.clipSeconds, rng);
+      const question: Question = { kind: "artist", options: [], correctIndex: -1, accepted: [], offsetSec };
+      return { order: i, round: { track, question, year, guess } };
+    },
+  );
+  const startCards = dated.slice(roundCount).map(({ track, year }) => toCard(track, year));
+  return { rounds: rounds.sort((a, b) => a.order - b.order).map((r) => r.round), startCards };
+}
+
+export function toCard(track: QuizTrack, year: number): TimelineCard {
+  return { id: track.id, title: track.title, artist: track.artist, year, cover: track.cover };
 }
 
 /** Everyone credited on the track (e.g. "Dr. Dre" on "California Love"), so none of them is a "wrong" answer. */

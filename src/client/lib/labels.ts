@@ -1,4 +1,12 @@
-import type { AnswerMode, Difficulty, QuestionKind, QuestionMode, Source } from "../../shared/protocol";
+import type { AnswerMode, Difficulty, GameMode, QuestionKind, QuestionMode, Source } from "../../shared/protocol";
+
+export const GAME_MODE_LABELS: Record<GameMode, { label: string; hint: string }> = {
+  quiz: { label: "Quiz", hint: "Interpret oder Titel erraten, wer schneller ist, bekommt mehr Punkte" },
+  timeline: {
+    label: "Zeitstrahl",
+    hint: "Jeden Song nach Erscheinungsjahr in deinen Zeitstrahl einordnen. Wer zuerst genug Karten hat, gewinnt.",
+  },
+};
 
 export const DIFFICULTY_LABELS: Record<Difficulty, { label: string; hint: string }> = {
   easy: { label: "Leicht", hint: "Große Hits, Clip ab Anfang der Vorschau" },
