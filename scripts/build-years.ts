@@ -6,8 +6,11 @@
  * the ISRC that Deezer returns, 20 ISRCs per search. MusicBrainz allows about one request per
  * second, so this runs offline (a few minutes) instead of during a game.
  *
+ * A second pass searches each song by artist and title, because a playlist often holds a remaster,
+ * live version or re-recording whose ISRC dates from years later. That pass takes about an hour.
+ *
  * Usage: node scripts/build-years.ts
- * Progress is cached in node_modules/.cache/years-isrc.json, so an interrupted run can be resumed.
+ * Progress is cached in node_modules/.cache, so an interrupted run can be resumed.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,7 +21,7 @@ import { displayTitle, normalizeKey } from "../src/shared/text.ts";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(root, "src/worker/years.json");
 const CACHE = join(root, "node_modules/.cache/years-isrc.json");
-const SONG_CACHE = join(root, "node_modules/.cache/years-song.json");
+const SONG_CACHE = join(root, "node_modules/.cache/years-song-releases.json");
 const MB_GAP_MS = 1100;
 /** ISRCs per search; a song usually has a few recordings, and a page holds 100. */
 const BATCH = 20;
@@ -31,6 +34,21 @@ interface DeezerTrack {
   isrc?: string;
   artist: { name: string };
 }
+
+/**
+ * Well-known songs MusicBrainz still dates wrong: only remasters, re-recordings or mislabeled
+ * compilations share their artist and title, or an early demo counts as the first release.
+ */
+const OVERRIDES: Record<string, number> = {
+  "3 doors down|kryptonite": 2000,
+  "bobby boris pickett|monster mash": 1962,
+  "bonnie tyler|it s a heartache": 1977,
+  "david bowie|let s dance": 1983,
+  "elton john|hold me closer": 2022,
+  "elvis presley|cant help falling in love": 1961,
+  "no angels|daylight in your eyes": 2000,
+  "ray charles|hit the road jack": 1961,
+};
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -67,21 +85,26 @@ async function mbYears(isrcs: string[]): Promise<Record<string, number>> {
   return found;
 }
 
-/** Earliest first release of a recording by this artist with exactly this title; 0 if none. */
-async function songYear(artistKey: string, titleKey: string): Promise<number> {
+/**
+ * Years of the official releases (sorted, at most 5) of recordings by this artist with exactly this
+ * title. Bootlegs and undated releases are left out: they caused most wrong early years.
+ */
+async function songReleaseYears(artistKey: string, titleKey: string): Promise<number[]> {
   const query = `recording:"${titleKey}" AND artist:"${artistKey}"`;
   const body = await fetchWithRetry(
     `https://musicbrainz.org/ws/2/recording?query=${encodeURIComponent(query)}&fmt=json&limit=100`,
   );
-  let best = 0;
+  const years: number[] = [];
   for (const rec of body.recordings ?? []) {
     if (normalizeKey(displayTitle(rec.title ?? "")) !== titleKey) continue;
     const credits = (rec["artist-credit"] ?? []).map((c) => normalizeKey(c.name ?? c.artist?.name ?? ""));
     if (!credits.includes(artistKey) && normalizeKey(credits.join(" ")) !== artistKey) continue;
-    const year = Number(rec["first-release-date"]?.slice(0, 4));
-    if (year >= 1900 && year <= new Date().getFullYear() && (best === 0 || year < best)) best = year;
+    for (const release of rec.releases ?? []) {
+      const year = Number(release.date?.slice(0, 4));
+      if (release.status === "Official" && year >= 1900 && year <= new Date().getFullYear()) years.push(year);
+    }
   }
-  return best;
+  return years.sort((a, b) => a - b).slice(0, 5);
 }
 
 interface SearchResult {
@@ -91,6 +114,7 @@ interface SearchResult {
     "first-release-date"?: string;
     isrcs?: string[];
     "artist-credit"?: { name?: string; artist?: { name?: string } }[];
+    releases?: { date?: string; status?: string }[];
   }[];
 }
 
@@ -137,9 +161,9 @@ for (let i = 0; i < todo.length; i += BATCH) {
 saveCache();
 
 // Second pass: a playlist may hold a remaster, live version or re-recording whose ISRC dates from
-// years later ("Monster Mash" → 1990). The earliest recording with the same artist and title gives
-// the year the song first came out.
-const songCache: Record<string, number> = (() => {
+// years later ("California Love" → 1998). Other recordings with the same artist and title show
+// when the song first came out.
+const songCache: Record<string, number[]> = (() => {
   try {
     return JSON.parse(readFileSync(SONG_CACHE, "utf8"));
   } catch {
@@ -156,7 +180,7 @@ const songTodo = [...songs].filter(([key]) => !(key in songCache));
 console.log(`${songs.size} songs, ${songTodo.length} still to look up by title`);
 for (const [n, [key, song]] of songTodo.entries()) {
   try {
-    songCache[key] = await songYear(song.artistKey, song.titleKey);
+    songCache[key] = await songReleaseYears(song.artistKey, song.titleKey);
   } catch (err) {
     console.warn(key, (err as Error).message);
   }
@@ -175,10 +199,16 @@ const earliest = (...ys: (number | undefined)[]) => {
 };
 for (const t of tracks) {
   const key = `${normalizeKey(t.artist.name)}|${normalizeKey(displayTitle(t.title_short || t.title))}`;
-  const year = t.isrc ? cache[t.isrc] : undefined;
-  if (year === undefined && songCache[key] === undefined) continue;
-  years[key] = earliest(years[key], year, songCache[key]);
+  const isrcYear = t.isrc ? cache[t.isrc] : undefined;
+  const releases = songCache[key];
+  if (isrcYear === undefined && releases === undefined) continue;
+  // The ISRC year is reliable unless the playlist holds a later version, so it only moves earlier
+  // when two official releases agree: a single one is often a mislabeled compilation ("Cold Heart"
+  // → 2017). Without an ISRC year, the earliest official release is the best guess.
+  const titleYear = isrcYear ? releases?.[1] : releases?.[0];
+  years[key] = earliest(years[key], isrcYear, titleYear);
 }
+for (const [key, year] of Object.entries(OVERRIDES)) if (key in years) years[key] = year;
 const sorted = Object.fromEntries(Object.entries(years).sort(([a], [b]) => a.localeCompare(b)));
 writeFileSync(OUT, JSON.stringify(sorted, null, 0).replace(/,"/g, ',\n"') + "\n");
 const known = Object.values(years).filter((y) => y > 0).length;
