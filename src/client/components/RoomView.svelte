@@ -66,7 +66,13 @@
 {#if session.joinedCode !== code}
   <JoinGate {code} />
 {:else}
-  <div class="mx-auto flex min-h-dvh max-w-5xl flex-col px-4 pb-10 sm:px-6">
+  <!-- Timeline games use the extra width of large screens for the cards. -->
+  <div
+    class="mx-auto flex min-h-dvh flex-col px-4 pb-10 sm:px-6
+      {conn?.state && conn.state.phase !== 'lobby' && conn.state.phase !== 'loading' && conn.state.settings.gameMode === 'timeline'
+      ? 'max-w-7xl'
+      : 'max-w-5xl'}"
+  >
     <header class="flex items-center justify-between gap-4 py-4">
       <button onclick={leave} aria-label="Raum verlassen"><Logo size="sm" /></button>
       <div class="flex items-center gap-4">

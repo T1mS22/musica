@@ -109,7 +109,7 @@
             {/each}
           </div>
           <p class="mt-2 text-sm text-white/45">
-            Interpret und Titel erkannt: +1 ⭐. Für {JOKER_COST} ⭐ bleibt eine Karte auch falsch eingeordnet liegen.
+            Richtig eingeordnet und Titel und Interpret erkannt: +1 ⭐. Für {JOKER_COST} ⭐ bleibt eine Karte auch falsch eingeordnet liegen.
           </p>
         </div>
       {:else}

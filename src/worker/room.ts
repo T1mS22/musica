@@ -22,6 +22,7 @@ import { scoreAnswer } from "../shared/scoring";
 import { isTextAnswerCorrect, MAX_TEXT_ANSWER_LENGTH } from "../shared/text";
 import { insertCard, isCorrectSlot, type TimelineCard } from "../shared/timeline";
 import { prepareRounds, prepareTimeline, SetupError, toCard, type PreparedRound } from "./game-setup";
+import { freshPreview } from "./preview";
 
 /** Time between announcing a round and the clip starting, so every client can preload the audio. */
 const LEAD_MS = 3000;
@@ -210,6 +211,8 @@ export class Room extends Server<Env> {
         this.rounds = rounds;
       }
       if (this.rounds.length === 0) throw new SetupError("Es konnten keine Fragen erstellt werden.");
+      await this.refreshPreview(0);
+      if (token !== this.gameToken) return;
       this.message = null;
       this.startRound(0);
     } catch (err) {
@@ -287,10 +290,22 @@ export class Room extends Server<Env> {
     }
   }
 
+  /** Replaces the round's preview link if it is about to expire (see preview.ts). */
+  private async refreshPreview(index: number) {
+    const prepared = this.rounds[index];
+    if (!prepared) return;
+    const preview = await freshPreview(prepared.track.id, prepared.track.preview);
+    if (this.rounds[index] === prepared && preview !== prepared.track.preview) {
+      this.rounds[index] = { ...prepared, track: { ...prepared.track, preview } };
+    }
+  }
+
   private endRound() {
     const round = this.round;
     const prepared = this.rounds[this.roundIndex];
     if (this.phase !== "playing" || !round || !prepared) return;
+    // Fetched while the answer is shown, so the next round starts right away with a valid link.
+    void this.refreshPreview(this.roundIndex + 1);
 
     const results =
       round.mode === "timeline" ? this.scoreTimelineRound(prepared) : this.scoreQuizRound(round, prepared);
@@ -341,6 +356,7 @@ export class Room extends Server<Env> {
         joker: false,
         guess: null,
         guessCorrect: false,
+        star: false,
       };
     }
     return results;
@@ -370,7 +386,9 @@ export class Room extends Server<Env> {
           }
         : null;
       const guessCorrect = !!guess?.artistCorrect && !!guess.titleCorrect;
-      if (guessCorrect) player.tokens += 1;
+      // Only a correctly placed card earns the bonus point; a joker does not count as placed right.
+      const star = correct && guessCorrect;
+      if (star) player.tokens += 1;
       player.streak = correct ? player.streak + 1 : 0;
       results[player.id] = {
         choice: null,
@@ -383,6 +401,7 @@ export class Room extends Server<Env> {
         joker,
         guess,
         guessCorrect,
+        star,
       };
     }
     return results;

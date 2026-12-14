@@ -153,8 +153,10 @@ Weitere technische Details:
 - Alle spielen gleichzeitig, jeder baut seinen **eigenen Zeitstrahl**. Jeder startet mit einer offenen Karte (Jahr, Titel, Interpret).
 - Pro Runde läuft ein Song. Man zieht ihn in die passende Lücke (oder tippt auf „＋ hier“, ▲/▼ zum Feinschieben). Richtig eingeordnet: Die Karte bleibt. Falsch: Sie ist weg.
 - Songs aus **demselben Jahr** dürfen davor oder dahinter liegen.
-- **Bonus:** Zwei optionale Felder, Interpret und Titel (Enter springt vom Interpreten zum Titel, danach legt Enter fest). Nur wenn **beides** stimmt, gibt es +1 ⭐. Gleiche Toleranz wie beim Freitext. Zwei Felder statt einem, weil sich „Interpret – Titel“ in einem Feld nicht sicher trennen lässt (Leerzeichen und Bindestriche stecken oft in Namen und Titeln selbst).
+- **Bonus:** Zwei optionale Felder, erst Titel, dann Interpret (Enter springt vom Titel zum Interpreten, danach legt Enter fest). Nur wenn **beides** stimmt und die Karte richtig liegt, gibt es +1 ⭐ (eine per Joker gerettete Karte zählt nicht). Gleiche Toleranz wie beim Freitext. Zwei Felder statt einem, weil sich „Interpret – Titel“ in einem Feld nicht sicher trennen lässt (Leerzeichen und Bindestriche stecken oft in Namen und Titeln selbst).
 - **Joker für 2 ⭐:** Vor dem Festlegen einsetzen, dann bleibt die Karte auch bei falscher Position (sie wird an die richtige Stelle sortiert). Die Kosten fallen an, sobald er eingesetzt ist.
+- **Regenbogen:** Jedes Jahr hat eine feste Farbe, von Rot (1960 und früher) bis Violett (2026). Ein Zeitstrahl über viele Jahrzehnte ergibt so am Ende das ganze Spektrum (Idee aus dem Playtest).
+- Auf dem Desktop läuft der Zeitstrahl als Kacheln von links nach rechts (mit Zeilenumbruch), auf dem Handy von oben nach unten.
 - Ziel einstellbar (5/8/10/12 Karten). Wer es zuerst erreicht, gewinnt; schaffen es mehrere in derselben Runde, entscheiden die Karten, dann die ⭐. Höchstens 3 Runden pro Zielkarte, damit das Spiel sicher endet.
 - Läuft die Zeit ab, zählt eine schon gelegte Karte als festgelegt.
 - **Erscheinungsjahre:** Deezer datiert Songs nach dem Album, oft eine Compilation oder ein Remaster („Billie Jean“ → 2009). Deshalb kommen die Jahre von **MusicBrainz**:

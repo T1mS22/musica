@@ -106,8 +106,10 @@ export interface PlayerResult {
   joker: boolean;
   /** Timeline mode: the typed artist and title, if any. */
   guess: Guess | null;
-  /** Timeline mode: artist and title were both right, worth one bonus point. */
+  /** Timeline mode: artist and title were both right. */
   guessCorrect: boolean;
+  /** Timeline mode: a bonus point, for both right on a correctly placed card. */
+  star: boolean;
 }
 
 export interface Guess {

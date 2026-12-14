@@ -15,6 +15,8 @@
   }: { game: PublicState; round: RoundInfo; conn: RoomConnection; clipStart: ClipStart | null } = $props();
 
   const key = $derived(`${round.index}:${round.startAt}`);
+  /** The round in which a click got the sound going after it did not start. */
+  let soundFixedKey = $state<string | null>(null);
   let picked = $state<{ key: string; choice: number | null; text: string | null } | null>(null);
   const answered = $derived(picked?.key === key);
   const myChoice = $derived(answered ? picked!.choice : null);
@@ -84,40 +86,50 @@
     {/if}
   </div>
 
-  <section class="card flex flex-col items-center gap-4 py-8 text-center">
-    {#if !started}
-      {#if countdown > 0}
-        {#key countdown}
-          <span class="animate-pop text-7xl font-black tabular-nums gradient-text">{countdown}</span>
-        {/key}
-        <p class="text-white/60">Gleich geht's los …</p>
+  <!-- Fixed heights (shared with Reveal.svelte), so the answers below stay in place from the
+       countdown through the question to the reveal. -->
+  <section class="card flex min-h-[17rem] flex-col items-center justify-center gap-4 py-6 text-center sm:py-6">
+    <div class="flex h-36 flex-col items-center justify-center gap-3">
+      {#if !started}
+        {#if countdown > 0}
+          {#key countdown}
+            <span class="animate-pop text-7xl font-black tabular-nums gradient-text">{countdown}</span>
+          {/key}
+          <p class="text-white/60">Gleich geht's los …</p>
+        {:else}
+          <span class="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-pink-400"></span>
+          <p class="text-white/60">Song lädt …</p>
+        {/if}
       {:else}
-        <span class="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-pink-400"></span>
-        <p class="text-white/60">Song lädt …</p>
+        <Equalizer playing={!timeUp} />
+        <h2 class="text-3xl font-extrabold sm:text-4xl">{QUESTION_LABELS[round.kind]}</h2>
       {/if}
-    {:else}
-      <Equalizer playing={!timeUp} />
-      <h2 class="text-3xl font-extrabold sm:text-4xl">{QUESTION_LABELS[round.kind]}</h2>
-      {#if clipStart && !clipStart.audible}
-        <button class="btn-secondary text-sm" onclick={() => player.continuePlaying()}>🔇 Ton blockiert – hier klicken</button>
-      {/if}
-    {/if}
+    </div>
 
-    <div class="mt-2 h-3 w-full max-w-xl overflow-hidden rounded-full bg-white/10">
+    <div class="h-3 w-full max-w-xl overflow-hidden rounded-full bg-white/10">
       <div
         class="h-full rounded-full bg-gradient-to-r from-pink-500 via-fuchsia-400 to-indigo-400"
         style="width: {started ? remaining * 100 : 100}%"
       ></div>
     </div>
-    <p class="h-5 text-sm text-white/50 tabular-nums">
-      {#if answered}
+    <div class="flex h-9 items-center justify-center text-sm text-white/50 tabular-nums">
+      {#if started && clipStart && !clipStart.audible && soundFixedKey !== key && !timeUp}
+        <button
+          class="btn-secondary px-4 py-1.5 text-sm"
+          onclick={async () => {
+            if (await player.retry()) soundFixedKey = key;
+          }}
+        >
+          {clipStart.problem === "load" ? "⚠️ Song lädt nicht – nochmal versuchen" : "🔇 Ton blockiert – hier klicken"}
+        </button>
+      {:else if answered}
         Antwort gespeichert – warte auf die anderen …
       {:else if timeUp}
         Zeit abgelaufen
       {:else if started}
-        Noch bis zu <span class="font-semibold text-white">{potential}</span> Punkte
+        <span>Noch bis zu <span class="font-semibold text-white">{potential}</span> Punkte</span>
       {/if}
-    </p>
+    </div>
   </section>
 
   {#if typedMode}

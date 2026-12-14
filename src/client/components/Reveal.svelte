@@ -24,9 +24,20 @@
 </script>
 
 <div class="flex flex-1 flex-col gap-5">
-  <section class="card animate-pop flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
+  <!-- Same header row and card height as Round.svelte, so the answers do not move. -->
+  <div class="flex items-center justify-between gap-4">
+    <span class="rounded-xl bg-white/5 px-3 py-1.5 text-sm font-semibold text-white/70">
+      Runde {reveal.index + 1} / {reveal.total}
+    </span>
+  </div>
+
+  <section class="card animate-pop flex min-h-[17rem] items-center gap-4 py-6 text-left sm:gap-6 sm:py-6">
     {#if reveal.track.cover}
-      <img src={reveal.track.cover} alt="Albumcover" class="h-40 w-40 shrink-0 rounded-2xl object-cover shadow-2xl shadow-black/50 sm:h-44 sm:w-44" />
+      <img
+        src={reveal.track.cover}
+        alt="Albumcover"
+        class="h-24 w-24 shrink-0 rounded-2xl object-cover shadow-2xl shadow-black/50 sm:h-44 sm:w-44"
+      />
     {/if}
     <div class="min-w-0 flex-1">
       <p
@@ -45,8 +56,8 @@
           Leider falsch
         {/if}
       </p>
-      <h2 class="text-3xl leading-tight font-extrabold break-words sm:text-4xl">{reveal.track.title}</h2>
-      <p class="mt-1 text-xl text-white/80">{reveal.track.artist}</p>
+      <h2 class="text-2xl leading-tight font-extrabold break-words sm:text-4xl">{reveal.track.title}</h2>
+      <p class="mt-1 text-lg text-white/80 sm:text-xl">{reveal.track.artist}</p>
       {#if reveal.track.album}<p class="mt-1 text-sm text-white/45">Album: {reveal.track.album}</p>{/if}
     </div>
   </section>
@@ -81,10 +92,10 @@
         {@const correct = i === reveal.correctIndex}
         {@const wrongPick = !correct && mine?.choice === i}
         <div
-          class="flex min-h-16 items-center gap-4 rounded-3xl border-2 p-4 text-lg font-semibold
+          class="flex min-h-20 items-center gap-4 rounded-3xl border-2 p-4 text-lg font-semibold
             {correct ? 'border-emerald-400 bg-emerald-400/15' : wrongPick ? 'border-rose-400/70 bg-rose-500/10' : 'border-white/10 opacity-50'}"
         >
-          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base font-black {OPTION_STYLES[i].badge}">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-base font-black {OPTION_STYLES[i].badge}">
             {correct ? "✓" : i + 1}
           </span>
           <span class="min-w-0 flex-1 break-words">{option}</span>

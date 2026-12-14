@@ -2,6 +2,7 @@
   import { JOKER_COST, REVEAL_MS, type PublicState, type RevealInfo } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
   import { timelineRanking } from "../lib/timeline";
+  import { yearColor } from "../lib/year-color";
   import Timeline from "./Timeline.svelte";
 
   let { game, reveal, conn }: { game: PublicState; reveal: RevealInfo; conn: RoomConnection } = $props();
@@ -46,20 +47,23 @@
           Nicht eingeordnet
         {/if}
       </p>
-      {#if mine?.guessCorrect || mine?.joker}
+      {#if mine?.star || mine?.joker}
         <p class="mb-2 text-sm font-medium text-amber-200">
-          {#if mine.guessCorrect}+1 ⭐ für Interpret und Titel{/if}
-          {#if mine.guessCorrect && mine.joker} · {/if}
+          {#if mine.star}+1 ⭐ für Titel und Interpret{/if}
+          {#if mine.star && mine.joker} · {/if}
           {#if mine.joker}Joker eingesetzt (−{JOKER_COST} ⭐){/if}
         </p>
+      {/if}
+      {#if mine?.guessCorrect && !mine.star}
+        <p class="mb-2 text-sm text-white/55">Titel und Interpret stimmen – der ⭐ gibt's aber nur bei richtiger Einordnung.</p>
       {/if}
       <h2 class="text-3xl leading-tight font-extrabold break-words sm:text-4xl">{reveal.track.title}</h2>
       <p class="mt-1 text-xl text-white/80">{reveal.track.artist}</p>
     </div>
-    <span class="text-6xl font-black tabular-nums gradient-text sm:text-7xl">{reveal.year}</span>
+    <span class="text-6xl font-black tabular-nums sm:text-7xl" style="color: {yearColor(reveal.year ?? 0)}">{reveal.year}</span>
   </section>
 
-  <div class="grid gap-5 lg:grid-cols-2 lg:items-start">
+  <div class="flex flex-col gap-5">
     <section class="card">
       <p class="label">Dein Zeitstrahl · 🃏 {myCards.length} / {goal}</p>
       <Timeline cards={myCards} highlightId={reveal.track.id} highlight={mine?.correct ? "kept" : "joker"} />
@@ -84,9 +88,9 @@
             </div>
             {#if r?.guess}
               <p class="mt-1 flex flex-wrap gap-x-3 pl-9 text-sm">
-                {@render guessPart(r.guess.artist, r.guess.artistCorrect)}
                 {@render guessPart(r.guess.title, r.guess.titleCorrect)}
-                {#if r.guessCorrect}<span class="font-semibold text-amber-200">+1 ⭐</span>{/if}
+                {@render guessPart(r.guess.artist, r.guess.artistCorrect)}
+                {#if r.star}<span class="font-semibold text-amber-200">+1 ⭐</span>{/if}
               </p>
             {/if}
             <div class="mt-2 ml-9 h-1.5 overflow-hidden rounded-full bg-white/10">

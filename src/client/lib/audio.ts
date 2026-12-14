@@ -32,8 +32,17 @@ function silentWavUrl(): string {
 export interface ClipStart {
   /** Local time (Date.now) at which the clip actually started. */
   startedAt: number;
-  /** False if the browser blocked playback; the round still runs, just without sound. */
+  /** False if the clip did not play; the round still runs, just without sound. */
   audible: boolean;
+  /** Why it did not play: the browser wants a click first, or the song did not load. */
+  problem?: "blocked" | "load";
+}
+
+interface CurrentClip {
+  url: string;
+  offsetSec: number;
+  clipMs: number;
+  startedAt: number;
 }
 
 class ClipPlayer {
@@ -41,6 +50,7 @@ class ClipPlayer {
   private scheduleTimer: ReturnType<typeof setTimeout> | null = null;
   private clipTimer: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
+  private current: CurrentClip | null = null;
   private _volume = Number(localStorage.getItem(VOLUME_KEY) ?? "0.8");
 
   private get audio(): HTMLAudioElement {
@@ -93,17 +103,47 @@ class ClipPlayer {
     }
     if (generation !== this.generation) return null;
 
-    let audible = true;
+    let problem: ClipStart["problem"];
     try {
       audio.currentTime = offsetSec;
       await audio.play();
-    } catch {
-      audible = false;
+    } catch (err) {
+      problem = audio.error || (err instanceof DOMException && err.name === "NotSupportedError") ? "load" : "blocked";
     }
     if (generation !== this.generation) return null;
     const startedAt = Date.now();
+    this.current = { url, offsetSec, clipMs, startedAt };
     this.clipTimer = setTimeout(() => audio.pause(), clipMs);
-    return { startedAt, audible };
+    return { startedAt, audible: !problem, problem };
+  }
+
+  /**
+   * Must be called from a click: plays the current clip after it did not start, from the point the
+   * round has reached. Loads the song again if it failed to load. Resolves to whether it plays.
+   */
+  async retry(): Promise<boolean> {
+    const clip = this.current;
+    if (!clip) return false;
+    const generation = this.generation;
+    const remaining = clip.clipMs - (Date.now() - clip.startedAt);
+    if (remaining <= 0) return false;
+    const audio = this.audio;
+    if (audio.error || audio.src !== clip.url) {
+      audio.src = clip.url;
+      audio.load();
+    }
+    try {
+      // play() first, still inside the click, so the browser allows it.
+      const playing = audio.play();
+      audio.currentTime = clip.offsetSec + (clip.clipMs - remaining) / 1000;
+      await playing;
+    } catch {
+      return false;
+    }
+    if (generation !== this.generation) return false;
+    if (this.clipTimer) clearTimeout(this.clipTimer);
+    this.clipTimer = setTimeout(() => audio.pause(), clip.clipMs - (Date.now() - clip.startedAt));
+    return true;
   }
 
   /** After the answer is revealed the song keeps playing until the preview ends. */
@@ -118,6 +158,7 @@ class ClipPlayer {
 
   stop() {
     this.generation++;
+    this.current = null;
     if (this.scheduleTimer) clearTimeout(this.scheduleTimer);
     if (this.clipTimer) clearTimeout(this.clipTimer);
     this.scheduleTimer = null;
