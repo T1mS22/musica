@@ -114,6 +114,11 @@
     slot = Math.min(Math.max(slot + delta, 0), cards.length);
   }
 
+  /** With many cards the tiles shrink to stay in one row on wide screens, so they need smaller type. */
+  const tight = $derived(cards.length >= 6);
+  /** Width of the first gap on wide screens: tiles (8rem) and gaps (2rem) shrink in proportion. */
+  const gapWidth = $derived(`min(2rem, ${(200 / (cards.length * 8 + (cards.length + 1) * 2)).toFixed(3)}%)`);
+
   type Item = { kind: "gap"; slot: number } | { kind: "card"; card: TimelineCard } | { kind: "new" };
   const items = $derived.by(() => {
     const out: (Item & { key: string })[] = [];
@@ -138,7 +143,7 @@
 {#snippet newCard(placed: boolean)}
   <div
     class="flex touch-none items-center gap-3 rounded-2xl border-2 border-dashed px-3 py-2 select-none
-      lg:h-full lg:min-h-36 lg:w-32 lg:flex-col lg:justify-center lg:gap-1 lg:px-2 lg:text-center
+      lg:h-full lg:min-h-36 lg:w-full lg:flex-col lg:justify-center lg:gap-1 lg:text-center {placed && tight ? 'lg:px-1' : 'lg:px-2'}
       {locked ? 'border-white/30 bg-white/10' : 'cursor-grab border-pink-400 bg-pink-500/15 shadow-lg shadow-pink-500/20'}
       {dragging ? 'cursor-grabbing ring-2 ring-pink-300' : ''}"
     onpointerdown={startDrag}
@@ -146,23 +151,23 @@
     aria-label="Neuer Song"
   >
     <span class="w-16 shrink-0 text-center text-3xl font-black text-pink-300 lg:w-auto">?</span>
-    <span class="min-w-0 flex-1 lg:flex-none">
-      <span class="block font-semibold">{locked ? "Eingeordnet" : "Dieser Song"}</span>
-      <span class="block text-sm text-white/55">
+    <span class="min-w-0 flex-1 lg:w-full lg:flex-none">
+      <span class="block font-semibold {placed && tight ? 'lg:text-xs xl:text-sm' : ''}">{locked ? "Eingeordnet" : "Dieser Song"}</span>
+      <span class="block text-sm text-white/55 {placed && tight ? 'lg:text-xs' : ''}">
         {placed ? placedBetween || "hier" : "Zieh mich in deinen Zeitstrahl"}
       </span>
     </span>
     {#if placed && !locked}
       <span class="flex flex-col lg:flex-row lg:gap-1">
         <button
-          class="rounded-lg px-2 text-white/70 hover:bg-white/10 disabled:opacity-30"
+          class="rounded-lg px-2 lg:px-1.5 text-white/70 hover:bg-white/10 disabled:opacity-30"
           aria-label="Früher einordnen"
           disabled={slot === 0}
           onpointerdown={(e) => e.stopPropagation()}
           onclick={() => nudge(-1)}><span class="lg:hidden">▲</span><span class="hidden lg:inline">◀</span></button
         >
         <button
-          class="rounded-lg px-2 text-white/70 hover:bg-white/10 disabled:opacity-30"
+          class="rounded-lg px-2 lg:px-1.5 text-white/70 hover:bg-white/10 disabled:opacity-30"
           aria-label="Später einordnen"
           disabled={slot === cards.length}
           onpointerdown={(e) => e.stopPropagation()}
@@ -188,7 +193,7 @@
 
   <!-- Phones: clip, timeline, then the controls. Wide screens: clip and controls side by side,
        the timeline across the full width below. -->
-  <div class="grid gap-4 lg:grid-cols-2 lg:gap-5">
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5">
     <section class="card flex flex-col items-center gap-3 py-5 text-center lg:col-start-1 lg:row-start-1 lg:justify-center">
       {#if !started}
         {#if countdown > 0}
@@ -240,19 +245,19 @@
       </p>
       {#if slot === null}
         <!-- On wide screens indented by the width of a gap, so it hangs above the first card. -->
-        <div class="mb-3 lg:ml-8 lg:inline-block">{@render newCard(false)}</div>
+        <div class="mb-3 lg:ml-[var(--gap)] lg:w-32" style="--gap: {gapWidth}">{@render newCard(false)}</div>
       {/if}
-      <ol bind:this={list} class="flex flex-col lg:flex-row lg:flex-wrap lg:items-stretch lg:gap-y-3">
+      <ol bind:this={list} class="flex flex-col lg:flex-row lg:items-stretch">
         {#each items as item (item.key)}
-          <li class="lg:flex">
+          <li class="lg:flex lg:min-w-0 {item.kind !== 'gap' ? 'lg:basis-32' : locked ? 'lg:basis-2' : 'lg:basis-8'}">
             {#if item.kind === "card"}
-              <div data-card class="py-1 lg:py-0"><TimelineCardView card={item.card} /></div>
+              <div data-card class="py-1 lg:w-full lg:min-w-0 lg:py-0"><TimelineCardView card={item.card} fill={tight} /></div>
             {:else if item.kind === "new"}
-              <div class="py-1 lg:py-0">{@render newCard(true)}</div>
+              <div class="py-1 lg:w-full lg:min-w-0 lg:py-0">{@render newCard(true)}</div>
             {:else if !locked}
               <button
                 class="group flex h-7 w-full items-center gap-2 px-2 text-xs text-white/35 transition hover:text-pink-200 focus-visible:text-pink-200
-                  lg:h-auto lg:w-8 lg:flex-col lg:gap-1 lg:px-0 lg:py-2
+                  lg:h-auto lg:w-full lg:flex-col lg:gap-1 lg:px-0 lg:py-2
                   {dragging ? 'pointer-events-none' : ''}"
                 aria-label="Hier einordnen"
                 onclick={() => (slot = item.slot)}
@@ -262,7 +267,7 @@
                 <span class="h-0.5 flex-1 rounded bg-white/10 group-hover:bg-pink-400/60 lg:h-auto lg:w-0.5"></span>
               </button>
             {:else}
-              <div class="h-2 lg:h-auto lg:w-2"></div>
+              <div class="h-2 lg:h-auto"></div>
             {/if}
           </li>
         {/each}
