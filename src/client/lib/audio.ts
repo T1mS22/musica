@@ -51,6 +51,8 @@ class ClipPlayer {
   private clipTimer: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
   private current: CurrentClip | null = null;
+  /** Stopped for a buzzer answer; a clip that is still loading must not start then. */
+  private held = false;
   private _volume = Number(localStorage.getItem(VOLUME_KEY) ?? "0.8");
 
   private get audio(): HTMLAudioElement {
@@ -102,6 +104,11 @@ class ClipPlayer {
       });
     }
     if (generation !== this.generation) return null;
+    if (this.held) {
+      const startedAt = Date.now();
+      this.current = { url, offsetSec, clipMs, startedAt };
+      return { startedAt, audible: true };
+    }
 
     let problem: ClipStart["problem"];
     try {
@@ -115,6 +122,32 @@ class ClipPlayer {
     this.current = { url, offsetSec, clipMs, startedAt };
     this.clipTimer = setTimeout(() => audio.pause(), clipMs);
     return { startedAt, audible: !problem, problem };
+  }
+
+  /** Buzzer: silence while someone answers. */
+  hold() {
+    this.held = true;
+    if (this.scheduleTimer) clearTimeout(this.scheduleTimer);
+    if (this.clipTimer) clearTimeout(this.clipTimer);
+    this.scheduleTimer = this.clipTimer = null;
+    this.el?.pause();
+  }
+
+  /** Buzzer: goes on at local time `at`, from the point where `playedMs` of the clip had played. */
+  resume(playedMs: number, at: number) {
+    const clip = this.current;
+    if (!clip) return;
+    this.hold();
+    const remaining = clip.clipMs - playedMs;
+    this.scheduleTimer = setTimeout(() => {
+      this.held = false;
+      this.current = { ...clip, startedAt: Date.now() - playedMs };
+      if (remaining <= 0) return;
+      const audio = this.audio;
+      audio.currentTime = clip.offsetSec + playedMs / 1000;
+      audio.play().catch(() => {});
+      this.clipTimer = setTimeout(() => audio.pause(), remaining);
+    }, Math.max(0, at - Date.now()));
   }
 
   /**
@@ -148,6 +181,9 @@ class ClipPlayer {
 
   /** After the answer is revealed the song keeps playing until the preview ends. */
   continuePlaying() {
+    this.held = false;
+    if (this.scheduleTimer) clearTimeout(this.scheduleTimer);
+    this.scheduleTimer = null;
     if (this.clipTimer) clearTimeout(this.clipTimer);
     this.clipTimer = null;
     const audio = this.el;
@@ -158,6 +194,7 @@ class ClipPlayer {
 
   stop() {
     this.generation++;
+    this.held = false;
     this.current = null;
     if (this.scheduleTimer) clearTimeout(this.scheduleTimer);
     if (this.clipTimer) clearTimeout(this.clipTimer);

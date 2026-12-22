@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { JOKER_COST, REVEAL_MS, type PublicState, type RevealInfo } from "../../shared/protocol";
+  import { JOKER_COST, type PublicState, type RevealInfo } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
-  import { timelineRanking } from "../lib/timeline";
+  import { timelineRanking } from "../../shared/timeline";
   import { yearColor } from "../lib/year-color";
+  import NextBar from "./NextBar.svelte";
   import Timeline from "./Timeline.svelte";
 
   let { game, reveal, conn }: { game: PublicState; reveal: RevealInfo; conn: RoomConnection } = $props();
@@ -13,13 +14,6 @@
   const kept = $derived(myCards.some((c) => c.id === reveal.track.id));
   const ranking = $derived(timelineRanking(game.players));
   const goal = $derived(game.settings.timelineGoal);
-
-  let now = $state(Date.now());
-  $effect(() => {
-    const id = setInterval(() => (now = Date.now()), 100);
-    return () => clearInterval(id);
-  });
-  const nextIn = $derived(Math.max(0, conn.toLocalTime(reveal.nextAt) - now));
 </script>
 
 {#snippet guessPart(text: string, correct: boolean)}
@@ -107,16 +101,5 @@
     </section>
   </div>
 
-  <div class="flex flex-col items-center gap-3">
-    <div class="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/10">
-      <div class="h-full rounded-full bg-white/40" style="width: {(nextIn / REVEAL_MS) * 100}%"></div>
-    </div>
-    {#if isHost}
-      <button class="btn-primary" onclick={() => conn.send({ type: "next" })}>
-        {reveal.last ? "Zum Endstand" : "Nächster Song"} →
-      </button>
-    {:else}
-      <p class="text-sm text-white/50">Gleich geht's weiter …</p>
-    {/if}
-  </div>
+  <NextBar {reveal} {conn} {isHost} />
 </div>

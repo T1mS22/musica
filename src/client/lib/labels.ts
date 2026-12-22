@@ -6,7 +6,13 @@ export const GAME_MODE_LABELS: Record<GameMode, { label: string; hint: string }>
     label: "Zeitstrahl",
     hint: "Jeden Song nach Erscheinungsjahr in deinen Zeitstrahl einordnen. Wer zuerst genug Karten hat, gewinnt.",
   },
+  coop: {
+    label: "Gemeinsam",
+    hint: "Alle bauen reihum an einem Zeitstrahl. Wie viele Karten schafft ihr, bevor die Leben weg sind?",
+  },
 };
+
+export const GAME_MODE_ICONS: Record<GameMode, string> = { quiz: "🎤", timeline: "📅", coop: "🤝" };
 
 export const DIFFICULTY_LABELS: Record<Difficulty, { label: string; hint: string }> = {
   easy: { label: "Leicht", hint: "Große Hits, Clip ab Anfang der Vorschau" },
@@ -23,6 +29,7 @@ export const MODE_LABELS: Record<QuestionMode, string> = {
 export const ANSWER_LABELS: Record<AnswerMode, { label: string; hint: string }> = {
   choice: { label: "Auswahl", hint: "Vier Antworten zur Wahl" },
   text: { label: "Freitext", hint: "Selbst eintippen, kleine Tippfehler sind okay" },
+  oral: { label: "Mündlich", hint: "Laut sagen, jemand anderes bestätigt die Antwort und ist dafür in der Runde raus" },
 };
 
 export const QUESTION_LABELS: Record<QuestionKind, string> = {
@@ -46,3 +53,6 @@ export const OPTION_STYLES = [
 export function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
 }
+
+export const cardCount = (n: number) => `${n} ${n === 1 ? "Karte" : "Karten"}`;
+export const songCount = (n: number) => `${n} ${n === 1 ? "Song" : "Songs"}`;

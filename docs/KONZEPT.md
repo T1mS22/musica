@@ -16,7 +16,7 @@ Stand: 14.12.2026 – Läuft auf songquiz.t-s.dev: das Quiz (Auswahl oder Freite
 | Ersatzquelle | iTunes Search API, falls bei Deezer eine Vorschau fehlt |
 | Spotify | Nicht als Abspielquelle. Premium ist vorhanden, also später evtl. für den **Playlist-Import** (Entwicklermodus: max. 5 Nutzer, Besitzer braucht Premium) |
 | Standard-Spielmodus | **Remote**: jeder an seinem eigenen Gerät im Browser, nebenbei im Discord-Sprachkanal |
-| Spielmodi | **Quiz** (Fragen zu Interpret oder Titel) und **Zeitstrahl** (Songs nach Erscheinungsjahr ordnen, siehe Version 4) |
+| Spielmodi | **Quiz** (Fragen zu Interpret oder Titel) und **Zeitstrahl** (Songs nach Erscheinungsjahr ordnen, Version 4) und **Gemeinsam** (ein Zeitstrahl für alle, Version 5) |
 | Standard-Fragetyp | **Multiple Choice**: Gefragt wird nach Interpret oder Titel, einstellbar: nur Interpret, nur Titel oder gemischt |
 | Domain | `songquiz.t-s.dev` |
 | Punkte | Nach Antwortzeit |
@@ -103,7 +103,7 @@ Browser (Svelte-App) ──HTTP──▶ Worker ──▶ statische Dateien (geb
 | Spielserver | **PartyServer** auf **Cloudflare Durable Objects** | Ein Objekt pro Raum hält Spielstand und WebSockets. Der Server ist die einzige Wahrheit: Er wählt Tracks aus, kennt die richtigen Antworten und berechnet die Punkte. |
 | Build/Dev | **`@cloudflare/vite-plugin`** + `cloudflare.config.ts` (neues Cloudflare-Konfigurationsformat statt `wrangler.jsonc`) | Frontend und Worker in einem Vite-Projekt. `npm run dev` startet beides lokal (workerd), `npm run deploy` baut und veröffentlicht beides mit `cf deploy`. |
 | Hosting | **Cloudflare Workers** (kostenloses Kontingent) unter `songquiz.t-s.dev` (eigene Domain des Workers) | Die DNS-Einträge der Domain liegen ohnehin bei Cloudflare. Eine neue Subdomain lässt die bestehenden Mail-Einträge unberührt. |
-| Speicherung | Erstmal keine. Später SQLite im Durable Object oder D1 für eigene Playlists und Statistik. | |
+| Speicherung | **SQLite im Durable Object**, ein Objekt pro Gruppe | Beendete Spiele für Statistik und Verlauf (Version 6). Kein zusätzlicher Dienst. Gratis-Tarif (Dezember 2026): 100.000 geschriebene Zeilen pro Tag und 5 GB; ein Spiel schreibt grob 100 bis 300 Zeilen. Laufende Spiele liegen nur im Arbeitsspeicher des Raums. |
 
 Warum nicht die anderen vorhandenen Plattformen:
 - **Vercel:** Funktionen können keine dauerhaften WebSocket-Verbindungen halten. Man bräuchte also ohnehin einen zweiten Dienst für die Echtzeit.
@@ -135,7 +135,7 @@ Weitere technische Details:
 
 ### Version 2: Mehr Fragen und Spotify
 - ✅ Freitext-Antworten als Einstellung („Antworten: Auswahl / Freitext“), je nach Frage Interpret oder Titel. Toleriert Groß- und Kleinschreibung, Akzente, Satzzeichen, „(Remastered)“, „feat.“, ein führendes „The“, „&/und/and“ und ein paar Tippfehler (kurze Antworten müssen exakt sein). Bei Interpreten zählen auch Featured-Artists.
-- Spielverlauf und Statistik (wer kennt welches Genre am besten)
+- ✅ Spielverlauf und Statistik (siehe Version 6)
 - **Zurückgestellt: Spotify-Blend als Quelle.** Unsere gemeinsame Blend-Playlist (zu viert, täglich von Spotify aktualisiert) einmal am Tag einlesen und jeden Song über seine ISRC-Nummer bei Deezer finden (Deezer: `/track/isrc:{ISRC}`). Stand der Prüfung (Dezember 2026):
   - Spotify-eigene und algorithmische Playlists (Discover Weekly, Release Radar, sehr wahrscheinlich auch Blends) liefern für neue Apps im Entwicklermodus seit November 2024 einen 404. Die Erweiterung des Kontingents ist für Privatleute praktisch nicht zu bekommen.
   - Laut Forenberichten klappt es bei Blends höchstens mit dem Token eines Blend-Mitglieds (Authorization Code Flow), nicht mit Client Credentials. Offiziell bestätigt ist das nicht.
@@ -143,10 +143,13 @@ Weitere technische Details:
 - **Zurückgestellt: Fragenart „Beides“** (Titel und Interpret im selben Clip, jeweils mit eigenen Punkten).
 - **Verworfen: eigener Playlist-Editor.** Wer die Playlist zusammenstellt, kennt die Songs schon.
 
-### Version 3: TV-Modus (lokal)
-- Ein großer Bildschirm (Fernseher/Laptop) ist der **Host**: Er spielt die Musik und zeigt Fragen, Timer und Punktestand.
-- Jeder spielt am **Handy als Controller**, beitreten per QR-Code.
-- **Buzzer-Modus:** Wer zuerst drückt, darf antworten (Multiple Choice oder mündlich, der Host entscheidet). Bei einer falschen Antwort ist der Nächste dran.
+### Version 3: TV-Modus und Buzzer ✅
+- `/tv` macht einen Fernseher oder Laptop zum **großen Bildschirm**: Er spielt die Musik und zeigt QR-Code, Fragen, Zeit, Auflösung und Stand. Er spielt nicht mit; Host ist das erste Handy.
+- Die **Handys** treten per QR-Code bei, bleiben stumm und zeigen die Bedienung. Geht mit allen Spielmodi.
+- Fällt der Bildschirm aus, läuft das Spiel weiter, die Handys bleiben stumm, und er kann sich neu verbinden.
+- **Buzzer** (Einstellung im Quiz, auch ohne TV): Wer zuerst drückt, stoppt die Musik und antwortet. Zeit: 8 s bei Auswahl, 15 s bei Freitext, 20 s mündlich (inklusive Bestätigung). Falsch: raus für diese Runde, die Musik läuft an derselben Stelle weiter.
+- **Mündlich:** Eine andere Person sieht die Lösung und tippt „Richtig“ oder „Falsch“. Wer entscheidet, kennt die Lösung und ist deshalb für die Runde raus. Bevorzugt wird jemand, der ohnehin raus ist, sonst der Host.
+- **Fairness:** Der Server sammelt 250 ms lang alle Drücker und nimmt den frühesten Druck, nicht die früheste Ankunft.
 
 ### Version 4: Spielmodus „Zeitstrahl“ ✅
 - In der Lobby wählbar: **Quiz** oder **Zeitstrahl**. Der Name ist bewusst eigenständig, die Spielidee (Songs nach Jahr ordnen) ist frei, „Hitster“ als Name nicht.
@@ -156,15 +159,31 @@ Weitere technische Details:
 - **Bonus:** Zwei optionale Felder, erst Titel, dann Interpret (Enter springt vom Titel zum Interpreten, danach legt Enter fest). Nur wenn **beides** stimmt und die Karte richtig liegt, gibt es +1 ⭐ (eine per Joker gerettete Karte zählt nicht). Gleiche Toleranz wie beim Freitext. Zwei Felder statt einem, weil sich „Interpret – Titel“ in einem Feld nicht sicher trennen lässt (Leerzeichen und Bindestriche stecken oft in Namen und Titeln selbst).
 - **Joker für 2 ⭐:** Vor dem Festlegen einsetzen, dann bleibt die Karte auch bei falscher Position (sie wird an die richtige Stelle sortiert). Die Kosten fallen an, sobald er eingesetzt ist.
 - **Regenbogen:** Jedes Jahr hat eine feste Farbe, von Rot (1960 und früher) bis Violett (2026). Ein Zeitstrahl über viele Jahrzehnte ergibt so am Ende das ganze Spektrum (Idee aus dem Playtest).
-- Auf dem Desktop läuft der Zeitstrahl als Kacheln von links nach rechts (mit Zeilenumbruch), auf dem Handy von oben nach unten.
+- Auf dem Desktop läuft der Zeitstrahl als Kacheln von links nach rechts (in einer Zeile, die Kacheln schrumpfen mit), auf dem Handy von oben nach unten.
 - Ziel einstellbar (5/8/10/12 Karten). Wer es zuerst erreicht, gewinnt; schaffen es mehrere in derselben Runde, entscheiden die Karten, dann die ⭐. Höchstens 3 Runden pro Zielkarte, damit das Spiel sicher endet.
 - Läuft die Zeit ab, zählt eine schon gelegte Karte als festgelegt.
 - **Erscheinungsjahre:** Deezer datiert Songs nach dem Album, oft eine Compilation oder ein Remaster („Billie Jean“ → 2009). Deshalb kommen die Jahre von **MusicBrainz**:
   - Für die Kategorien sind sie vorberechnet in `src/worker/years.json` (`node scripts/build-years.ts`). Erst über die ISRC (20 pro Suchanfrage, wenige Minuten), dann zusätzlich über Interpret + Titel, damit Remaster, Live-Versionen und Neuaufnahmen das Originaljahr bekommen (eine Anfrage pro Song, je nach MusicBrainz-Auslastung eine bis mehrere Stunden; der Fortschritt wird zwischengespeichert). Beim Titel-Abgleich zählen nur offizielle Releases mit Datum, weil Bootlegs und falsch zugeordnete Compilations sonst zu frühe Jahre liefern („Billie Jean“ → 1978). Das ISRC-Jahr wird nur vorgezogen, wenn mindestens zwei offizielle Releases das frühere Jahr belegen; ohne ISRC-Jahr gilt das früheste offizielle Release. Ein paar bekannte Ausreißer sind im Skript fest korrigiert.
   - Songs aus eigenen Playlists oder Genres, die nicht in der Tabelle stehen, werden beim Spielstart live über die ISRC nachgeschlagen (höchstens 20 Sekunden). Songs ohne gesichertes Jahr kommen nicht ins Spiel.
   - Stichprobe: Bei den Jahrzehnt-Playlists liegen ca. 97 % der Songs im passenden Jahrzehnt (nur ISRC: ca. 92 %); der Rest sind überwiegend tatsächlich ältere oder neuere Songs in der Playlist.
-- **Später:** Gemeinschaftsmodus (ein gemeinsamer Zeitstrahl, an dem alle bauen). Die Jahrestabelle ab und zu neu bauen, wenn sich die Redaktions-Playlists ändern.
+- **Später:** Die Jahrestabelle ab und zu neu bauen, wenn sich die Redaktions-Playlists ändern.
 - **Verworfen:** Erscheinungsjahr nur schätzen (ohne Zeitstrahl).
+
+### Version 5: Spielmodus „Gemeinsam“ ✅
+- Alle bauen an **einem** Zeitstrahl. Reihum legt eine Person, die anderen sehen live, wo die Karte gerade liegt. Auch allein spielbar.
+- **Kein Kartenziel:** Songs werden nachgeladen, keiner kommt doppelt. Schluss ist ohne Leben, wenn alle Songs gespielt sind oder wenn der Host beendet.
+- **Leben:** 1, 3, 5 oder ∞. Eine falsche oder nicht gelegte Karte kostet eins.
+- **Titel und Interpret** dürfen alle eintippen; hat jemand beides richtig und liegt die Karte richtig, gibt es +1 ⭐ fürs Team. Nach dem Festlegen haben die anderen noch 6 Sekunden.
+- **Joker** für 2 ⭐ aus dem Teamtopf: Die Karte bleibt und kostet kein Leben. Einsetzen darf ihn, wer gerade legt.
+- **Highscore:** Karten am Ende, je Leben und Schwierigkeit. ∞ zählt nicht. Braucht eine Gruppe (Version 6).
+- Ab 12 Karten läuft der Zeitstrahl auf dem Desktop in gleich breiten Spalten über mehrere Zeilen.
+
+### Version 6: Statistik und Spielverlauf ✅
+- Der Host wählt in der Lobby eine **Gruppe**; nur dann wird gespeichert. Kein Login: Der geheime Link `/stats#…` ist der Schlüssel. Die ID steht hinter dem `#` und geht nur als Header an den Server, damit sie nicht in Protokollen landet. Mitspieler im Raum sehen nur den Namen der Gruppe.
+- Wer den Link hat, darf alles sehen, Spiele löschen und Namen zusammenlegen.
+- Personen werden am **Namen** erkannt (Groß-/Kleinschreibung egal).
+- **Rekorde** (Gemeinsam, Quiz-Punkte je Songzahl, Serie, schnellste Antwort), **Quoten** pro Person nach Jahrzehnt und Kategorie, **Verlauf** mit allen Songs.
+- Mit Buzzer zählen Punkte und Zeiten nicht als Rekord. Vorzeitig abgebrochene Spiele werden nicht gespeichert.
 
 ### Weitere Ideen
 - Als **Discord-Activity** einbinden (Embedded App SDK): Das Spiel läuft dann direkt im Discord-Sprachkanal.

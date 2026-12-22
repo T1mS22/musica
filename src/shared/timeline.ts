@@ -33,3 +33,8 @@ export function insertCard<T extends { year: number }>(cards: readonly T[], card
   const at = isCorrectSlot(cards, slot, card.year) ? slot : correctSlot(cards, card.year);
   return [...cards.slice(0, at), card, ...cards.slice(at)];
 }
+
+/** Most cards first; bonus points break ties. */
+export function timelineRanking<T extends { cards: number; tokens: number }>(players: readonly T[]): T[] {
+  return [...players].sort((a, b) => b.cards - a.cards || b.tokens - a.tokens);
+}

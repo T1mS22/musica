@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { PublicState } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
-  import { timelineRanking } from "../lib/timeline";
+  import { timelineRanking } from "../../shared/timeline";
   import Timeline from "./Timeline.svelte";
+  import SavedNote from "./SavedNote.svelte";
 
   let { game, conn }: { game: PublicState; conn: RoomConnection } = $props();
 
@@ -92,9 +93,10 @@
       <p class="text-white/60">{host?.name ?? "Der Host"} entscheidet, wie es weitergeht …</p>
     {/if}
   </div>
+  <SavedNote {game} />
 
   <!-- Two columns of lists on tablets; on wide screens each timeline runs across the full width. -->
-  <div class="grid gap-5 md:grid-cols-2 lg:grid-cols-1">
+  <div class="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-1">
     {#each timelines as s (s.player.id)}
       <section class="card">
         <p class="label">{s.player.id === conn.playerId ? "Dein Zeitstrahl" : `Zeitstrahl von ${s.player.name}`}</p>

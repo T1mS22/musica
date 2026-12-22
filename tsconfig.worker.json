@@ -13,5 +13,7 @@
     "verbatimModuleSyntax": true,
     "types": []
   },
-  "include": [".cloudflare/types/index.d.ts", "src/worker/**/*.ts", "src/shared/**/*.ts"]
+  "include": [".cloudflare/types/index.d.ts", "src/worker/**/*.ts", "src/shared/**/*.ts"],
+  // Uses node:sqlite, which the Worker types do not know.
+  "exclude": ["src/worker/group-store.test.ts"]
 }
