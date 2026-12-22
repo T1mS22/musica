@@ -142,7 +142,7 @@ export interface RevealInfo {
   /** -1 when answers are typed. */
   correctIndex: number;
   track: TrackInfo;
-  /** Timeline mode: the song's original release year. */
+  /** The song's original release year; in the quiz only if it is known. */
   year: number | null;
   results: Record<string, PlayerResult>;
   /** Co-op mode: what the player whose turn it was did with the song. */
@@ -179,6 +179,8 @@ export interface CoopState {
   /** Set once the song is placed: server timestamp (ms) until which the others can still name it. */
   closesAt: number | null;
   ended: CoopEnd | null;
+  /** The group's record with these settings, if there is one. */
+  best: number | null;
 }
 
 export interface PublicState {
@@ -195,6 +197,10 @@ export interface PublicState {
   timelines: Record<string, TimelineCard[]>;
   /** Co-op mode: the state of the team. */
   coop: CoopState | null;
+  /** The group finished games are saved to; its secret id is not part of the state. */
+  group: { name: string; tag: string } | null;
+  /** Whether the finished game was saved. */
+  saved: { status: "saving" | "saved" | "error"; newRecord: boolean; previousBest: number | null } | null;
   /** Loading or error message shown in the lobby. */
   message: { kind: "info" | "error"; text: string } | null;
 }
@@ -203,6 +209,8 @@ export type ClientMessage =
   | { type: "ping"; t: number }
   | { type: "rename"; name: string }
   | { type: "updateSettings"; settings: Settings }
+  /** The host picks the group games are saved to; null for none. */
+  | { type: "setGroup"; groupId: string | null }
   | { type: "start" }
   | {
       type: "answer";

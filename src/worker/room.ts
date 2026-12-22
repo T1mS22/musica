@@ -23,6 +23,8 @@ import {
   type ServerMessage,
   type Settings,
 } from "../shared/protocol";
+import { groupTag } from "../shared/group-tag";
+import { GROUP_ID, type GameRecord } from "../shared/stats";
 import { scoreAnswer } from "../shared/scoring";
 import { isTextAnswerCorrect, MAX_TEXT_ANSWER_LENGTH } from "../shared/text";
 import { insertCard, isCorrectSlot, type TimelineCard } from "../shared/timeline";
@@ -68,6 +70,11 @@ interface Answer {
   elapsedMs: number;
 }
 
+/** What the group's statistics need to know about a round. */
+interface LoggedRound extends Omit<GameRecord["rounds"][number], "answers"> {
+  answers: { playerId: string; correct: boolean | null; elapsedMs: number | null; named: boolean }[];
+}
+
 interface ConnState {
   playerId: string;
 }
@@ -91,6 +98,10 @@ export class Room extends Server<Env> {
   private answers = new Map<string, Answer>();
   private reveal: RevealInfo | null = null;
   private history: RevealInfo[] = [];
+  private log: LoggedRound[] = [];
+  /** Where finished games are saved. The id is a secret and must never be broadcast. */
+  private group: { id: string; name: string; tag: string } | null = null;
+  private saved: PublicState["saved"] = null;
   private message: PublicState["message"] = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Incremented whenever a game starts or is aborted, so stale async work can tell it is outdated. */
@@ -140,6 +151,7 @@ export class Room extends Server<Env> {
 
     if (!this.hostId) {
       this.resetToLobby();
+      this.group = null;
       this.players.clear();
       return;
     }
@@ -181,6 +193,9 @@ export class Room extends Server<Env> {
         this.settings = sanitizeSettings(msg.settings, this.settings);
         this.message = null;
         break;
+      case "setGroup":
+        if (isHost && this.phase === "lobby") await this.setGroup(msg.groupId);
+        return;
       case "start":
         if (isHost && (this.phase === "lobby" || this.phase === "finished")) await this.startGame();
         return;
@@ -211,6 +226,24 @@ export class Room extends Server<Env> {
 
   // ---- game flow -------------------------------------------------------------------------
 
+  private async setGroup(id: string | null) {
+    this.message = null;
+    if (!id) {
+      this.group = null;
+    } else {
+      const valid = typeof id === "string" && GROUP_ID.test(id);
+      const name = valid ? await this.groupStub(id).getName().catch(() => null) : null;
+      if (name === null || !valid) this.message = { kind: "error", text: "Diese Gruppe gibt es nicht." };
+      else this.group = { id, name, tag: await groupTag(id) };
+    }
+    this.broadcastState();
+  }
+
+  private groupStub(id: string) {
+    const groups = this.ctx.exports.Group;
+    return groups.get(groups.idFromName(id));
+  }
+
   private async startGame() {
     const token = ++this.gameToken;
     this.clearTimer();
@@ -219,6 +252,8 @@ export class Room extends Server<Env> {
     this.round = null;
     this.reveal = null;
     this.history = [];
+    this.log = [];
+    this.saved = null;
     this.clearTeam();
     for (const p of this.players.values()) this.resetPlayer(p);
     // Players who left during the last game are dropped now.
@@ -235,6 +270,7 @@ export class Room extends Server<Env> {
       if (this.settings.gameMode === "coop") {
         const deck = await TimelineDeck.load(this.settings);
         const [first, ...rounds] = await deck.take(COOP_FIRST_SONGS + 1, onProgress);
+        const best = await this.coopBest();
         if (token !== this.gameToken) return;
         if (rounds.length < COOP_MIN_SONGS) {
           throw new SetupError(
@@ -251,6 +287,7 @@ export class Room extends Server<Env> {
           placing: null,
           closesAt: null,
           ended: null,
+          best,
         };
       } else if (this.settings.gameMode === "timeline") {
         const setup = await prepareTimeline(this.settings, this.players.size, onProgress);
@@ -412,6 +449,7 @@ export class Room extends Server<Env> {
       nextAt: Date.now() + REVEAL_MS,
     };
     this.history.push(this.reveal);
+    this.logRound(prepared, results);
     this.phase = "reveal";
     this.setTimer(() => void this.advance(), REVEAL_MS);
     this.broadcastState();
@@ -563,6 +601,77 @@ export class Room extends Server<Env> {
     this.round = null;
     this.reveal = null;
     if (this.coop) this.coop = { ...this.coop, activeId: null, placing: null, closesAt: null, ended: end };
+    void this.saveGame(end);
+    this.broadcastState();
+  }
+
+  // ---- statistics --------------------------------------------------------------------------
+
+  private async coopBest(): Promise<number | null> {
+    if (!this.group || this.settings.lives === 0) return null;
+    return this.groupStub(this.group.id)
+      .coopBest(this.settings.lives, this.settings.difficulty)
+      .catch(() => null);
+  }
+
+  private logRound(prepared: PreparedRound, results: Record<string, PlayerResult>) {
+    const { track, source, year, question } = prepared;
+    const answers: LoggedRound["answers"] = [];
+    for (const [playerId, r] of Object.entries(results)) {
+      const answered = this.answers.has(playerId);
+      // Not answering counts as wrong, but not for someone who was not even there.
+      if (!answered && !this.isConnected(playerId)) continue;
+      const waits = this.coop !== null && this.coop.activeId !== playerId;
+      if (waits && !r.guess) continue;
+      answers.push({ playerId, correct: waits ? null : r.correct, elapsedMs: r.elapsedMs, named: r.guessCorrect });
+    }
+    const { title, artist, cover, link } = track;
+    this.log.push({ title, artist, cover, link, year, source, kind: question.kind, answers });
+  }
+
+  private async saveGame(end: CoopEnd) {
+    const { group, settings } = this;
+    if (!group || this.log.length === 0) return;
+    const token = this.gameToken;
+    this.saved = { status: "saving", newRecord: false, previousBest: null };
+
+    const took = new Set(this.log.flatMap((r) => r.answers.map((a) => a.playerId)));
+    const players = [...this.players.values()].filter((p) => took.has(p.id));
+    const better = (a: Player, b: Player) =>
+      settings.gameMode === "quiz" ? a.score > b.score : a.cards.length > b.cards.length || (a.cards.length === b.cards.length && a.tokens > b.tokens);
+    const record: GameRecord = {
+      endedAt: Date.now(),
+      mode: settings.gameMode,
+      difficulty: settings.difficulty,
+      answerMode: settings.answerMode,
+      buzzer: false,
+      lives: settings.lives,
+      cards: this.coop?.cards.length ?? 0,
+      end: this.coop ? end : null,
+      sources: settings.sources.map((s) => s.name),
+      players: players.map((p) => ({
+        name: p.name,
+        score: p.score,
+        cards: p.cards.length,
+        rank: this.coop ? 1 : 1 + players.filter((other) => better(other, p)).length,
+      })),
+      rounds: this.log.map((r) => ({
+        ...r,
+        answers: r.answers.flatMap(({ playerId, ...answer }) => {
+          const player = players.findIndex((p) => p.id === playerId);
+          return player < 0 ? [] : [{ player, ...answer }];
+        }),
+      })),
+    };
+    let saved: PublicState["saved"] = { status: "error", newRecord: false, previousBest: null };
+    try {
+      const result = await this.groupStub(group.id).save(record);
+      if (result) saved = { status: "saved", newRecord: result.newRecord, previousBest: result.previousBest };
+    } catch (err) {
+      console.error("Saving the game failed", err);
+    }
+    if (token !== this.gameToken) return;
+    this.saved = saved;
     this.broadcastState();
   }
 
@@ -577,6 +686,8 @@ export class Room extends Server<Env> {
     this.round = null;
     this.reveal = null;
     this.history = [];
+    this.log = [];
+    this.saved = null;
     this.answers.clear();
     this.message = null;
     for (const [id, p] of this.players) {
@@ -662,6 +773,8 @@ export class Room extends Server<Env> {
       timelines:
         this.settings.gameMode === "timeline" ? Object.fromEntries([...this.players.values()].map((p) => [p.id, p.cards])) : {},
       coop: this.coop,
+      group: this.group && { name: this.group.name, tag: this.group.tag },
+      saved: this.saved,
       message: this.message,
     };
   }

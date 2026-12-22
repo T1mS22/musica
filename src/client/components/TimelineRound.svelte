@@ -244,6 +244,7 @@
     <span class="flex gap-2 text-sm font-semibold">
       <span class="rounded-xl bg-white/5 px-3 py-1.5" title="Karten im Zeitstrahl">
         🃏 {cards.length}{coop ? "" : ` / ${game.settings.timelineGoal}`}
+        {#if coop?.best}<span class="font-normal text-white/50">· Rekord {coop.best}</span>{/if}
       </span>
       {#if coop}<Lives lives={coop.lives} max={game.settings.lives} />{/if}
       <span class="rounded-xl bg-amber-400/15 px-3 py-1.5 text-amber-200" title="Bonuspunkte">⭐ {tokens}</span>

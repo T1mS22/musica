@@ -1,6 +1,7 @@
 <script lang="ts">
   import { player } from "../lib/audio";
   import { MAX_NAME_LENGTH, navigate, newRoomCode, normalizeCode, saveName, session } from "../lib/session.svelte";
+  import { groups } from "../lib/groups.svelte";
   import Logo from "./Logo.svelte";
 
   let name = $state(session.name);
@@ -55,6 +56,12 @@
       <button class="btn-secondary shrink-0" type="submit" disabled={!nameOk || !codeOk}>Beitreten</button>
     </form>
   </div>
+
+  {#if groups.saved.length > 0}
+    <button class="self-center text-sm text-white/60 underline-offset-4 hover:text-white hover:underline" onclick={() => navigate("/stats")}>
+      📊 Statistik und Spielverlauf
+    </button>
+  {/if}
 
   <p class="text-center text-xs text-white/30">Musik-Vorschauen von Deezer</p>
 </main>

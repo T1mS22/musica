@@ -52,3 +52,6 @@ export const OPTION_STYLES = [
 export function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
 }
+
+export const cardCount = (n: number) => `${n} ${n === 1 ? "Karte" : "Karten"}`;
+export const songCount = (n: number) => `${n} ${n === 1 ? "Song" : "Songs"}`;

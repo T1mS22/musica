@@ -14,6 +14,8 @@ export default defineConfig({
     exports: {
       // One instance per game room (see src/worker/room.ts).
       Room: exports.durableObject({ storage: "sqlite" }),
+      // One instance per group of friends, with its saved games (see src/worker/group.ts).
+      Group: exports.durableObject({ storage: "sqlite" }),
     },
     // Only this one hostname is added to the t-s.dev zone; all other records stay untouched.
     domains: ["songquiz.t-s.dev"],

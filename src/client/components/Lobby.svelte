@@ -2,6 +2,7 @@
   import { CLIP_OPTIONS, JOKER_COST, LIVES_OPTIONS, ROUND_OPTIONS, TIMELINE_GOALS, type PublicState, type Settings } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
   import { ANSWER_LABELS, DIFFICULTY_LABELS, GAME_MODE_ICONS, GAME_MODE_LABELS, MODE_LABELS } from "../lib/labels";
+  import GroupPicker from "./GroupPicker.svelte";
   import PlayerList from "./PlayerList.svelte";
   import SourcePicker from "./SourcePicker.svelte";
 
@@ -57,6 +58,8 @@
       <p class="label">Mitspieler ({game.players.filter((p) => p.connected).length})</p>
       <PlayerList players={game.players} hostId={game.hostId} meId={conn.playerId} />
     </section>
+
+    <GroupPicker {game} {conn} {editable} />
   </aside>
 
   <section class="card flex flex-col gap-6">
@@ -72,7 +75,7 @@
       <div class="grid gap-2 sm:grid-cols-3">
         {#each Object.entries(GAME_MODE_LABELS) as [mode, { label, hint }] (mode)}
           <button
-            class="rounded-2xl border-2 px-4 py-3 text-left transition {settings.gameMode === mode
+            class="flex flex-col rounded-2xl border-2 px-4 py-3 text-left transition {settings.gameMode === mode
               ? 'border-pink-400/80 bg-pink-500/10'
               : 'border-white/10 bg-white/[0.03] enabled:hover:bg-white/[0.07]'}"
             aria-pressed={settings.gameMode === mode}

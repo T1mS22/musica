@@ -1,7 +1,7 @@
 <script lang="ts">
   import { JOKER_COST, type PublicState, type RevealInfo } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
-  import { timelineRanking } from "../lib/timeline";
+  import { timelineRanking } from "../../shared/timeline";
   import { yearColor } from "../lib/year-color";
   import NextBar from "./NextBar.svelte";
   import Timeline from "./Timeline.svelte";

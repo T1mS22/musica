@@ -30,7 +30,9 @@ const MIN_OPTION_POOL = 12;
 export interface PreparedRound {
   track: QuizTrack;
   question: Question;
-  /** Timeline mode: the original release year. */
+  /** Name of the selected source the song came from. */
+  source: string;
+  /** The original release year; in the quiz only if it is known. */
   year: number | null;
   /** Timeline mode: typed answers that count for the bonus point. */
   guess?: { artists: string[]; titles: string[] };
@@ -126,7 +128,7 @@ export async function prepareRounds(settings: Settings, rng: Rng = Math.random):
       const accepted = kind === "artist" ? [track.artist, ...contributors] : [track.title, track.fullTitle];
       const offsetSec = pickOffset(settings.difficulty, settings.clipSeconds, rng);
       if (typed) {
-        return { order: i, track, question: { kind, options: [], correctIndex: -1, accepted, offsetSec } };
+        return { order: i, group, track, question: { kind, options: [], correctIndex: -1, accepted, offsetSec } };
       }
       // Wrong answers come from the same source (e.g. the same decade), unless it is too small.
       const own = sources[group].tracks;
@@ -139,10 +141,15 @@ export async function prepareRounds(settings: Settings, rng: Rng = Math.random):
         exclude: contributors,
         rng,
       });
-      return { order: i, track, question: { kind, options, correctIndex, accepted, offsetSec } };
+      return { order: i, group, track, question: { kind, options, correctIndex, accepted, offsetSec } };
     },
   ).then((prepared) =>
-    prepared.sort((a, b) => a.order - b.order).map(({ track, question }) => ({ track, question, year: null })),
+    prepared.sort((a, b) => a.order - b.order).map(({ track, group, question }) => ({
+      track,
+      question,
+      source: sources[group].source.name,
+      year: knownYear(track) || null,
+    })),
   );
 }
 
@@ -177,7 +184,11 @@ export async function prepareTimeline(
   }
 
   const candidates = sources.map((s) => filterByDifficulty(s.tracks.filter(hasYear), settings.difficulty, share));
-  const dated = pickTracksMixed(candidates, needed, rng).map(({ track }) => ({ track, year: knownYear(track)! }));
+  const dated = pickTracksMixed(candidates, needed, rng).map(({ track, group }) => ({
+    track,
+    year: knownYear(track)!,
+    source: sources[group].source.name,
+  }));
 
   if (dated.length < playerCount + MIN_TIMELINE_ROUNDS) {
     throw new SetupError(
@@ -190,12 +201,13 @@ export async function prepareTimeline(
   return { rounds, startCards };
 }
 
-function prepareTimelineRounds(songs: { track: QuizTrack; year: number }[], settings: Settings, rng: Rng) {
-  return mapLimit(songs, 4, async ({ track, year }): Promise<PreparedRound> => {
+function prepareTimelineRounds(songs: { track: QuizTrack; year: number; source: string }[], settings: Settings, rng: Rng) {
+  return mapLimit(songs, 4, async ({ track, year, source }): Promise<PreparedRound> => {
     const contributors = await loadContributors(track);
     const guess = { artists: [track.artist, ...contributors], titles: [track.title, track.fullTitle] };
     const offsetSec = pickOffset(settings.difficulty, settings.clipSeconds, rng);
-    return { track, question: { kind: "artist", options: [], correctIndex: -1, accepted: [], offsetSec }, year, guess };
+    const question: Question = { kind: "artist", options: [], correctIndex: -1, accepted: [], offsetSec };
+    return { track, question, source, year, guess };
   });
 }
 
@@ -234,7 +246,11 @@ export class TimelineDeck {
     const all = dated();
     const band = all.map((tracks) => filterByDifficulty(tracks, this.settings.difficulty, share));
     const groups = (countSongs(band) >= count ? band : all).map((tracks) => tracks.filter(isNew));
-    const picked = pickTracksMixed(groups, count, this.rng).map(({ track }) => ({ track, year: knownYear(track)! }));
+    const picked = pickTracksMixed(groups, count, this.rng).map(({ track, group }) => ({
+      track,
+      year: knownYear(track)!,
+      source: this.sources[group].source.name,
+    }));
     for (const { track } of picked) this.used.add(songKey(track));
     if (picked.length < count) this.empty = true;
     return prepareTimelineRounds(picked, this.settings, this.rng);

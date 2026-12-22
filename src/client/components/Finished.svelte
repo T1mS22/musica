@@ -2,6 +2,7 @@
   import type { PublicState } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
   import { formatSeconds } from "../lib/labels";
+  import SavedNote from "./SavedNote.svelte";
 
   let { game, conn }: { game: PublicState; conn: RoomConnection } = $props();
 
@@ -89,6 +90,7 @@
       <p class="text-white/60">{host?.name ?? "Der Host"} entscheidet, wie es weitergeht …</p>
     {/if}
   </div>
+  <SavedNote {game} />
 
   <section class="card">
     <p class="label">Die Songs dieser Runde</p>
