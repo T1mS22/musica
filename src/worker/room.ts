@@ -3,6 +3,7 @@
  * runs the round timers and is the only place that knows the correct answers.
  */
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
+import { BUZZ_WINDOW_MS, buzzTime, firstBuzz, pickJudge, type Buzz } from "./buzzer";
 import { nextInTurn, placeForTeam } from "../shared/coop";
 import {
   DEFAULT_SETTINGS,
@@ -37,6 +38,12 @@ const LEAD_MS = 3000;
 const GRACE_MS = 2000;
 /** Short pause once everyone has answered, so the last click is visible. */
 const ALL_ANSWERED_DELAY_MS = 700;
+/** Buzzer: time to answer; typing takes longer, and a spoken answer also has to be judged. */
+const BUZZ_ANSWER_MS = { choice: 8000, text: 15_000, oral: 20_000 };
+/** Buzzer: pause between a wrong answer and the song going on. */
+const BUZZ_RESUME_MS = 1200;
+/** Buzzer: after the clip there is still time to press the button. */
+const BUZZ_AFTER_CLIP_MS = 5000;
 /** Co-op mode: once the song is placed, the others have this long to finish typing its name. */
 const COOP_CLOSING_MS = 6000;
 /** Co-op mode: songs loaded at the start, and when and how many are loaded during the game. */
@@ -68,6 +75,8 @@ interface Answer {
   slot: number | null;
   joker: boolean;
   elapsedMs: number;
+  /** Spoken answers: what the judge said. */
+  judged?: boolean;
 }
 
 /** What the group's statistics need to know about a round. */
@@ -76,6 +85,7 @@ interface LoggedRound extends Omit<GameRecord["rounds"][number], "answers"> {
 }
 
 interface ConnState {
+  /** Empty for a shared screen. */
   playerId: string;
 }
 
@@ -85,6 +95,10 @@ export class Room extends Server<Env> {
   private phase: Phase = "lobby";
   private hostId: string | null = null;
   private players = new Map<string, Player>();
+  /** TV mode: connections of shared screens. They watch and play the music, but are not players. */
+  private screens = new Set<string>();
+  /** Stays set during a game if the screen drops out, so the phones do not suddenly make noise. */
+  private tv = false;
   private settings: Settings = DEFAULT_SETTINGS;
   private rounds: PreparedRound[] = [];
   /** Timeline mode: start cards left for players who join during the game. */
@@ -96,6 +110,8 @@ export class Room extends Server<Env> {
   private roundIndex = -1;
   private round: RoundInfo | null = null;
   private answers = new Map<string, Answer>();
+  /** Buzzer: presses that arrived within the current comparison window. */
+  private buzzes: Buzz[] = [];
   private reveal: RevealInfo | null = null;
   private history: RevealInfo[] = [];
   private log: LoggedRound[] = [];
@@ -109,6 +125,13 @@ export class Room extends Server<Env> {
 
   onConnect(conn: Connection<ConnState>, ctx: ConnectionContext) {
     const url = new URL(ctx.request.url);
+    if (url.searchParams.get("role") === "screen") {
+      conn.setState({ playerId: "" });
+      this.screens.add(conn.id);
+      this.tv = true;
+      this.broadcastState();
+      return;
+    }
     const playerId = (url.searchParams.get("pid") ?? "").slice(0, 64);
     const name = sanitizeName(url.searchParams.get("name"));
     if (!/^[a-zA-Z0-9_-]{8,64}$/.test(playerId) || !name) {
@@ -136,9 +159,15 @@ export class Room extends Server<Env> {
     player.connections.add(conn.id);
     if (!this.hostId || !this.isConnected(this.hostId)) this.hostId = playerId;
     this.broadcastState();
+    if (this.round?.buzzer?.judgeId === playerId) this.sendSolution();
   }
 
   onClose(conn: Connection<ConnState>) {
+    if (this.screens.delete(conn.id)) {
+      if (this.phase === "lobby") this.tv = this.screens.size > 0;
+      this.broadcastState();
+      return;
+    }
     const playerId = conn.state?.playerId;
     const player = playerId ? this.players.get(playerId) : undefined;
     if (!player) return;
@@ -153,6 +182,7 @@ export class Room extends Server<Env> {
       this.resetToLobby();
       this.group = null;
       this.players.clear();
+      this.broadcastState();
       return;
     }
     if (this.phase === "playing") {
@@ -161,7 +191,8 @@ export class Room extends Server<Env> {
         this.coop = { ...this.coop, activeId: this.nextActive(player.id), placing: null };
         if (this.coop.activeId) this.answers.delete(this.coop.activeId);
       }
-      this.maybeEndRoundEarly();
+      if (this.round?.buzzer) this.buzzerPlayerLeft(player.id);
+      else this.maybeEndRoundEarly();
     }
     this.broadcastState();
   }
@@ -174,15 +205,16 @@ export class Room extends Server<Env> {
     } catch {
       return;
     }
+    if (msg.type === "ping") {
+      this.send(conn, { type: "pong", t: msg.t, serverNow: Date.now() });
+      return;
+    }
     const playerId = conn.state?.playerId;
     const player = playerId ? this.players.get(playerId) : undefined;
     if (!player) return;
     const isHost = player.id === this.hostId;
 
     switch (msg.type) {
-      case "ping":
-        this.send(conn, { type: "pong", t: msg.t, serverNow: Date.now() });
-        return;
       case "rename": {
         const name = sanitizeName(msg.name);
         if (name) player.name = name;
@@ -208,6 +240,12 @@ export class Room extends Server<Env> {
         break;
       case "answer":
         this.handleAnswer(player, msg);
+        return;
+      case "buzz":
+        this.handleBuzz(player, msg);
+        return;
+      case "judge":
+        this.handleJudge(player, msg);
         return;
       case "place":
         this.handlePlace(player, msg);
@@ -324,6 +362,9 @@ export class Room extends Server<Env> {
     if (this.coop) {
       this.coop = { ...this.coop, activeId: this.nextActive(this.coop.activeId), placing: null, closesAt: null };
     }
+    const startAt = Date.now() + LEAD_MS;
+    const buzzer = this.settings.gameMode === "quiz" && this.settings.buzzer;
+    this.buzzes = [];
     this.round = {
       mode: this.settings.gameMode,
       index,
@@ -332,11 +373,12 @@ export class Room extends Server<Env> {
       answerMode: timeline ? "text" : this.settings.answerMode,
       options: prepared.question.options,
       previewUrl: prepared.track.preview,
-      startAt: Date.now() + LEAD_MS,
+      startAt,
       clipMs: this.settings.clipSeconds * 1000,
       offsetSec: prepared.question.offsetSec,
+      buzzer: buzzer ? { playerId: null, until: null, judgeId: null, lockedOut: [], playedMs: 0, runningSince: startAt } : null,
     };
-    this.setTimer(() => this.endRound(), LEAD_MS + this.round.clipMs + GRACE_MS);
+    this.setTimer(() => this.endRound(), LEAD_MS + this.round.clipMs + (buzzer ? BUZZ_AFTER_CLIP_MS : GRACE_MS));
     this.broadcastState();
   }
 
@@ -344,6 +386,7 @@ export class Room extends Server<Env> {
     const round = this.round;
     if (this.phase !== "playing" || !round || msg.round !== round.index) return;
     if (this.answers.has(player.id)) return;
+    if (round.buzzer && (round.buzzer.playerId !== player.id || round.answerMode === "oral")) return;
     let choice: number | null = null;
     let text: string | null = null;
     let slot: number | null = null;
@@ -370,6 +413,11 @@ export class Room extends Server<Env> {
       choice = msg.choice!;
     }
 
+    if (round.buzzer) {
+      this.finishBuzz({ choice, text, guess, slot, joker, elapsedMs: round.buzzer.playedMs });
+      return;
+    }
+
     const serverElapsed = Date.now() - round.startAt;
     if (serverElapsed < 0) return;
     // The client measures from its own audio start, which is fairer with network delay.
@@ -385,6 +433,119 @@ export class Room extends Server<Env> {
     }
     this.broadcastState();
     this.maybeEndRoundEarly();
+  }
+
+  // ---- buzzer ------------------------------------------------------------------------------
+
+  private handleBuzz(player: Player, msg: Extract<ClientMessage, { type: "buzz" }>) {
+    const round = this.round;
+    const buzzer = round?.buzzer;
+    if (this.phase !== "playing" || !round || !buzzer || msg.round !== round.index) return;
+    if (buzzer.playerId || buzzer.runningSince === null || buzzer.lockedOut.includes(player.id)) return;
+    // A client clock that is slightly ahead must not lose the press.
+    const sinceStart = Math.max(0, Date.now() - buzzer.runningSince);
+    if (Date.now() < buzzer.runningSince - 300 || this.buzzes.some((b) => b.playerId === player.id)) return;
+    const elapsedMs = buzzTime(msg.elapsedMs, buzzer.playedMs + sinceStart, buzzer.playedMs);
+    this.buzzes.push({ playerId: player.id, elapsedMs });
+    // Wait a moment: someone with a slower connection may have pressed earlier.
+    if (this.buzzes.length === 1) this.setTimer(() => this.resolveBuzz(), BUZZ_WINDOW_MS);
+  }
+
+  private resolveBuzz() {
+    const round = this.round;
+    const first = firstBuzz(this.buzzes.filter((b) => this.isConnected(b.playerId)));
+    this.buzzes = [];
+    if (this.phase !== "playing" || !round?.buzzer) return;
+    if (!first) {
+      this.resumeClip();
+      return;
+    }
+    const answerMs = BUZZ_ANSWER_MS[round.answerMode];
+    const buzzer = {
+      ...round.buzzer,
+      playerId: first.playerId,
+      until: Date.now() + answerMs,
+      playedMs: Math.min(first.elapsedMs, round.clipMs),
+      runningSince: null,
+    };
+    this.round = { ...round, buzzer };
+    if (round.answerMode === "oral") this.appointJudge();
+    this.setTimer(() => this.finishBuzz(null), answerMs + ALL_ANSWERED_DELAY_MS);
+    this.broadcastState();
+    this.sendSolution();
+  }
+
+  private appointJudge() {
+    const round = this.round;
+    if (!round?.buzzer?.playerId) return;
+    const { playerId, judgeId, lockedOut } = round.buzzer;
+    const connected = [...this.players.keys()].filter((id) => this.isConnected(id));
+    const judge = pickJudge({ buzzerId: playerId, previousJudge: judgeId, lockedOut, hostId: this.hostId, connected });
+    const out = judge && judge !== playerId && !lockedOut.includes(judge) ? [...lockedOut, judge] : lockedOut;
+    this.round = { ...round, buzzer: { ...round.buzzer, judgeId: judge, lockedOut: out } };
+  }
+
+  /** Tells the judge, and nobody else, what the right answer is. */
+  private sendSolution() {
+    const buzzer = this.round?.buzzer;
+    const track = this.rounds[this.roundIndex]?.track;
+    if (!buzzer?.playerId || !buzzer.judgeId || !track) return;
+    const connections = this.players.get(buzzer.judgeId)?.connections ?? new Set();
+    for (const conn of this.getConnections()) {
+      if (!connections.has(conn.id)) continue;
+      this.send(conn, { type: "solution", round: this.roundIndex, title: track.title, artist: track.artist });
+    }
+  }
+
+  private handleJudge(player: Player, msg: Extract<ClientMessage, { type: "judge" }>) {
+    const round = this.round;
+    if (this.phase !== "playing" || !round?.buzzer?.playerId || msg.round !== round.index) return;
+    if (round.buzzer.judgeId !== player.id || typeof msg.correct !== "boolean") return;
+    const elapsedMs = round.buzzer.playedMs;
+    this.finishBuzz({ choice: null, text: null, guess: null, slot: null, joker: false, elapsedMs, judged: msg.correct });
+  }
+
+  /** The player who buzzed has answered; null if they ran out of time or left. */
+  private finishBuzz(answer: Answer | null) {
+    const round = this.round;
+    const prepared = this.rounds[this.roundIndex];
+    if (this.phase !== "playing" || !round?.buzzer?.playerId || !prepared) return;
+    const { playerId, lockedOut, playedMs } = round.buzzer;
+    const given = answer ?? { choice: null, text: null, guess: null, slot: null, joker: false, elapsedMs: playedMs };
+    this.answers.set(playerId, given);
+    const out = lockedOut.includes(playerId) ? lockedOut : [...lockedOut, playerId];
+    this.round = { ...round, buzzer: { ...round.buzzer, playerId: null, until: null, lockedOut: out } };
+    if (isAnswerCorrect(given, round, prepared)) this.endRound();
+    else this.resumeClip();
+  }
+
+  /** The song goes on for everyone who is still in, or the round ends if nobody is. */
+  private resumeClip() {
+    const round = this.round;
+    if (!round?.buzzer) return;
+    const { lockedOut, playedMs, runningSince } = round.buzzer;
+    if (![...this.players.keys()].some((id) => this.isConnected(id) && !lockedOut.includes(id))) {
+      this.endRound();
+      return;
+    }
+    const since = runningSince ?? Date.now() + BUZZ_RESUME_MS;
+    this.round = { ...round, buzzer: { ...round.buzzer, runningSince: since } };
+    const endsAt = since + round.clipMs - playedMs + BUZZ_AFTER_CLIP_MS;
+    this.setTimer(() => this.endRound(), Math.max(0, endsAt - Date.now()));
+    this.broadcastState();
+  }
+
+  private buzzerPlayerLeft(id: string) {
+    const buzzer = this.round?.buzzer;
+    if (!buzzer) return;
+    if (buzzer.playerId === id) {
+      this.finishBuzz(null);
+    } else if (buzzer.playerId && buzzer.judgeId === id) {
+      this.appointJudge();
+      this.sendSolution();
+    } else if (!buzzer.playerId && this.buzzes.length === 0) {
+      this.resumeClip();
+    }
   }
 
   /** Co-op mode: shows everyone where the active player holds the song. */
@@ -459,17 +620,15 @@ export class Room extends Server<Env> {
     const results: Record<string, PlayerResult> = {};
     for (const player of this.players.values()) {
       const answer = this.answers.get(player.id);
-      const correct = !answer
-        ? false
-        : round.answerMode === "text"
-          ? isTextAnswerCorrect(answer.text ?? "", prepared.question.accepted)
-          : answer.choice === prepared.question.correctIndex;
+      const correct = !!answer && isAnswerCorrect(answer, round, prepared);
       const { points, bonus } = answer
         ? scoreAnswer(correct, answer.elapsedMs, round.clipMs, player.streak)
         : { points: 0, bonus: 0 };
       player.score += points;
-      player.streak = correct ? player.streak + 1 : 0;
+      // With a buzzer only one player can score, so not answering does not end a streak.
+      if (answer || !round.buzzer) player.streak = correct ? player.streak + 1 : 0;
       results[player.id] = {
+        buzzed: !!round.buzzer && !!answer,
         choice: answer?.choice ?? null,
         text: answer?.text ?? null,
         correct,
@@ -507,6 +666,7 @@ export class Room extends Server<Env> {
       if (star) player.tokens += 1;
       player.streak = correct ? player.streak + 1 : 0;
       results[player.id] = {
+        buzzed: false,
         choice: null,
         text: null,
         correct,
@@ -545,6 +705,7 @@ export class Room extends Server<Env> {
     for (const [id, { guess, guessCorrect }] of guesses) {
       const active = id === team.activeId;
       results[id] = {
+        buzzed: false,
         choice: null,
         text: null,
         correct: active && correct,
@@ -621,6 +782,7 @@ export class Room extends Server<Env> {
       const answered = this.answers.has(playerId);
       // Not answering counts as wrong, but not for someone who was not even there.
       if (!answered && !this.isConnected(playerId)) continue;
+      if (!answered && this.round?.buzzer) continue;
       const waits = this.coop !== null && this.coop.activeId !== playerId;
       if (waits && !r.guess) continue;
       answers.push({ playerId, correct: waits ? null : r.correct, elapsedMs: r.elapsedMs, named: r.guessCorrect });
@@ -644,7 +806,7 @@ export class Room extends Server<Env> {
       mode: settings.gameMode,
       difficulty: settings.difficulty,
       answerMode: settings.answerMode,
-      buzzer: false,
+      buzzer: settings.gameMode === "quiz" && settings.buzzer,
       lives: settings.lives,
       cards: this.coop?.cards.length ?? 0,
       end: this.coop ? end : null,
@@ -679,6 +841,7 @@ export class Room extends Server<Env> {
     this.gameToken++;
     this.clearTimer();
     this.phase = "lobby";
+    this.tv = this.screens.size > 0;
     this.clearTeam();
     this.rounds = [];
     this.startCards = [];
@@ -773,6 +936,7 @@ export class Room extends Server<Env> {
       timelines:
         this.settings.gameMode === "timeline" ? Object.fromEntries([...this.players.values()].map((p) => [p.id, p.cards])) : {},
       coop: this.coop,
+      tv: this.tv ? { connected: this.screens.size > 0 } : null,
       group: this.group && { name: this.group.name, tag: this.group.tag },
       saved: this.saved,
       message: this.message,
@@ -787,6 +951,12 @@ export class Room extends Server<Env> {
   private send(conn: Connection, msg: ServerMessage) {
     conn.send(JSON.stringify(msg));
   }
+}
+
+function isAnswerCorrect(answer: Answer, round: RoundInfo, prepared: PreparedRound): boolean {
+  if (round.answerMode === "oral") return answer.judged === true;
+  if (round.answerMode === "text") return isTextAnswerCorrect(answer.text ?? "", prepared.question.accepted);
+  return answer.choice !== null && answer.choice === prepared.question.correctIndex;
 }
 
 /** Compares the typed artist and title with the song. */

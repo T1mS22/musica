@@ -108,9 +108,9 @@
               <span class="block truncate font-medium">{round.track.title}</span>
               <span class="block truncate text-sm text-white/50">{round.track.artist}</span>
             </span>
-            <span class="pr-2 text-sm">
-              {round.results[conn.playerId]?.correct ? "✅" : "❌"}
-            </span>
+            {#if round.results[conn.playerId]}
+              <span class="pr-2 text-sm">{round.results[conn.playerId].correct ? "✅" : game.settings.buzzer && !round.results[conn.playerId].buzzed ? "–" : "❌"}</span>
+            {/if}
           </a>
         </li>
       {/each}

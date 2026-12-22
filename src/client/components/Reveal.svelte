@@ -8,7 +8,12 @@
 
   const isHost = $derived(game.hostId === conn.playerId);
   const mine = $derived(reveal.results[conn.playerId]);
-  const iAnswered = $derived(mine?.choice != null || !!mine?.text);
+  const iAnswered = $derived(mine?.choice != null || !!mine?.text || !!mine?.buzzed);
+  const buzzed = $derived(game.players.filter((p) => reveal.results[p.id]?.buzzed));
+  /** Typed answers of everyone; with a buzzer of those who got to answer. */
+  const listed = $derived(
+    game.settings.buzzer ? buzzed : game.players.filter((p) => p.connected || reveal.results[p.id]?.text),
+  );
   const ranking = $derived([...game.players].sort((a, b) => b.score - a.score));
 
   function pickersOf(index: number) {
@@ -44,7 +49,7 @@
             </span>
           {/if}
         {:else if !iAnswered}
-          Keine Antwort
+          {game.settings.buzzer ? "Nicht gebuzzert" : "Keine Antwort"}
         {:else}
           Leider falsch
         {/if}
@@ -55,23 +60,23 @@
     </div>
   </section>
 
-  {#if reveal.answerMode === "text"}
+  {#if reveal.answerMode !== "choice" && listed.length > 0}
     <section class="card">
-      <p class="label">Eure Antworten</p>
+      <p class="label">{game.settings.buzzer ? "Gebuzzert" : "Eure Antworten"}</p>
       <ul class="flex flex-col gap-2">
-        {#each game.players.filter((p) => p.connected || reveal.results[p.id]?.text) as p (p.id)}
+        {#each listed as p (p.id)}
           {@const r = reveal.results[p.id]}
           <li
             class="flex items-center gap-3 rounded-2xl border-2 px-4 py-3 {r?.correct
               ? 'border-emerald-400/70 bg-emerald-400/10'
-              : r?.text
+              : r?.text || r?.buzzed
                 ? 'border-rose-400/50 bg-rose-500/10'
                 : 'border-white/10'}"
           >
-            <span class="w-6 text-center text-lg" aria-hidden="true">{r?.correct ? "✓" : r?.text ? "✗" : "–"}</span>
+            <span class="w-6 text-center text-lg" aria-hidden="true">{r?.correct ? "✓" : r?.text || r?.buzzed ? "✗" : "–"}</span>
             <span class="w-28 shrink-0 truncate font-medium text-white/70">{p.name}</span>
             <span class="min-w-0 flex-1 text-lg font-semibold break-words {r?.text ? '' : 'text-white/35'}">
-              {r?.text ? `„${r.text}“` : "keine Antwort"}
+              {r?.text ? `„${r.text}“` : reveal.answerMode === "oral" ? (r?.correct ? "richtig" : "falsch") : "keine Antwort"}
             </span>
           </li>
         {/each}
@@ -79,7 +84,7 @@
     </section>
   {/if}
 
-  {#if reveal.answerMode !== "text"}
+  {#if reveal.answerMode === "choice"}
     <div class="grid gap-3 sm:grid-cols-2">
       {#each reveal.options as option, i (i)}
         {@const correct = i === reveal.correctIndex}

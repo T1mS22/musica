@@ -29,6 +29,7 @@ export const MODE_LABELS: Record<QuestionMode, string> = {
 export const ANSWER_LABELS: Record<AnswerMode, { label: string; hint: string }> = {
   choice: { label: "Auswahl", hint: "Vier Antworten zur Wahl" },
   text: { label: "Freitext", hint: "Selbst eintippen, kleine Tippfehler sind okay" },
+  oral: { label: "Mündlich", hint: "Laut sagen, jemand anderes bestätigt die Antwort und ist dafür in der Runde raus" },
 };
 
 export const QUESTION_LABELS: Record<QuestionKind, string> = {

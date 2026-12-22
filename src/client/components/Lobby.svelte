@@ -40,6 +40,11 @@
 
 <div class="grid flex-1 gap-5 lg:grid-cols-[minmax(0,20rem)_1fr]">
   <aside class="flex flex-col gap-5">
+    {#if game.tv}
+      <p class="rounded-3xl bg-indigo-400/15 px-5 py-4 text-sm text-indigo-100">
+        📺 TV-Modus: Die Musik kommt vom großen Bildschirm, dein Gerät bleibt stumm.
+      </p>
+    {/if}
     <section class="card">
       <p class="label">Freunde einladen</p>
       <button class="btn-secondary flex w-full items-center justify-center gap-2" onclick={copyLink}>
@@ -192,7 +197,7 @@
       <div>
         <p class="label">Antworten</p>
         <div class="flex flex-wrap gap-2">
-          {#each Object.entries(ANSWER_LABELS) as [mode, { label }] (mode)}
+          {#each Object.entries(ANSWER_LABELS).filter(([mode]) => mode !== "oral" || settings.buzzer) as [mode, { label }] (mode)}
             <button
               class="chip"
               class:chip-active={settings.answerMode === mode}
@@ -204,6 +209,24 @@
           {/each}
         </div>
         <p class="mt-2 text-sm text-white/45">{ANSWER_LABELS[settings.answerMode].hint}</p>
+      </div>
+      <div>
+        <p class="label">Buzzer</p>
+        <div class="flex flex-wrap gap-2">
+          {#each [false, true] as on (on)}
+            <button
+              class="chip"
+              class:chip-active={settings.buzzer === on}
+              disabled={!editable}
+              onclick={() => update({ buzzer: on, answerMode: !on && settings.answerMode === "oral" ? "choice" : settings.answerMode })}
+            >
+              {on ? "An" : "Aus"}
+            </button>
+          {/each}
+        </div>
+        <p class="mt-2 text-sm text-white/45">
+          {settings.buzzer ? "Wer zuerst drückt, antwortet. Falsch: raus für diese Runde, der Song läuft weiter." : "Alle antworten gleichzeitig."}
+        </p>
       </div>
       {/if}
     </div>

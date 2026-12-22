@@ -4,7 +4,8 @@ Ein kleines Song-Quiz im Browser: Ein 30-Sekunden-Ausschnitt läuft bei allen gl
 wer schneller den richtigen Interpreten oder Titel erkennt, bekommt mehr Punkte.
 Jeder spielt auf seinem eigenen Gerät, z. B. nebenbei im Discord-Sprachkanal.
 Im Modus **Zeitstrahl** ordnet jeder die Songs stattdessen nach Erscheinungsjahr in seinen
-eigenen Zeitstrahl ein.
+eigenen Zeitstrahl ein, im Modus **Gemeinsam** bauen alle an einem. Unter `/tv` wird ein Fernseher zum
+gemeinsamen Bildschirm mit den Handys als Controller.
 
 Konzept, Entscheidungen und Fahrplan: [docs/KONZEPT.md](docs/KONZEPT.md)
 
@@ -34,10 +35,11 @@ mit dem Raumlink öffnen (jeder Tab ist ein eigener Spieler).
 ```
 src/
   client/   Svelte-5-App (Start, Lobby, Runde, Auflösung, Endstand)
-  worker/   Cloudflare Worker: Deezer-Proxy (/api) und Spielraum (Durable Object "Room")
+  worker/   Cloudflare Worker: Deezer-Proxy (/api) Spielraum (Durable Object "Room") und
+            gespeicherte Spiele einer Gruppe (Durable Object "Group", SQLite)
   shared/   Nachrichtenformate, Punkteberechnung, Textabgleich, Zeitstrahl-Regeln
 scripts/    build-years.ts: Jahrestabelle src/worker/years.json für den Zeitstrahl
-cloudflare.config.ts   Worker-Konfiguration (Assets, Durable Object)
+cloudflare.config.ts   Worker-Konfiguration (Assets, Durable Objects)
 ```
 
 - Musik: öffentliche Deezer-API (30-Sekunden-Vorschauen, kein API-Key).

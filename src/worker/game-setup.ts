@@ -120,7 +120,7 @@ export async function prepareRounds(settings: Settings, rng: Rng = Math.random):
     picked.map(({ track, group }, i) => ({ track, group, kind: kinds[i], i })),
     4,
     async ({ track, group, kind, i }) => {
-      const typed = settings.answerMode === "text";
+      const typed = settings.answerMode !== "choice";
       const [similar, contributors] = await Promise.all([
         settings.difficulty === "hard" && !typed ? loadSimilar(track, kind) : [],
         kind === "artist" ? loadContributors(track) : [],

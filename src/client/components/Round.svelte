@@ -88,12 +88,12 @@
 
   <!-- Fixed heights (shared with Reveal.svelte), so the answers below stay in place from the
        countdown through the question to the reveal. -->
-  <section class="card flex min-h-[17rem] flex-col items-center justify-center gap-4 py-6 text-center sm:py-6">
-    <div class="flex h-36 flex-col items-center justify-center gap-3">
+  <section class="card flex flex-col items-center justify-center gap-4 text-center {game.tv ? 'py-4' : 'min-h-[17rem] py-6 sm:py-6'}">
+    <div class="flex flex-col items-center justify-center gap-3 {game.tv ? 'h-20' : 'h-36'}">
       {#if !started}
         {#if countdown > 0}
           {#key countdown}
-            <span class="animate-pop text-7xl font-black tabular-nums gradient-text">{countdown}</span>
+            <span class="animate-pop font-black tabular-nums gradient-text {game.tv ? 'text-4xl' : 'text-7xl'}">{countdown}</span>
           {/key}
           <p class="text-white/60">Gleich geht's los …</p>
         {:else}
@@ -101,7 +101,7 @@
           <p class="text-white/60">Song lädt …</p>
         {/if}
       {:else}
-        <Equalizer playing={!timeUp} />
+        {#if !game.tv}<Equalizer playing={!timeUp} />{/if}
         <h2 class="text-3xl font-extrabold sm:text-4xl">{QUESTION_LABELS[round.kind]}</h2>
       {/if}
     </div>

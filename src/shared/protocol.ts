@@ -10,8 +10,8 @@ export type { TimelineCard } from "./timeline";
 export type QuestionMode = "artist" | "title" | "mixed";
 export type QuestionKind = "artist" | "title";
 export type Difficulty = "easy" | "medium" | "hard";
-/** Pick one of four options, or type the answer. */
-export type AnswerMode = "choice" | "text";
+/** Pick one of four options, type the answer, or (with a buzzer) say it out loud. */
+export type AnswerMode = "choice" | "text" | "oral";
 /** The classic quiz, placing songs on your own timeline by release year, or one timeline for everybody. */
 export type GameMode = "quiz" | "timeline" | "coop";
 
@@ -29,6 +29,8 @@ export interface Settings {
   difficulty: Difficulty;
   questionMode: QuestionMode;
   answerMode: AnswerMode;
+  /** Quiz: only the first to press the button may answer. */
+  buzzer: boolean;
   /** Timeline mode: whoever first has this many cards wins. */
   timelineGoal: number;
   /** Co-op mode: wrong cards until the game ends; 0 = unlimited (does not count as a record). */
@@ -56,6 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   difficulty: "medium",
   questionMode: "mixed",
   answerMode: "choice",
+  buzzer: false,
   timelineGoal: 10,
   lives: 3,
 };
@@ -92,6 +95,23 @@ export interface RoundInfo {
   clipMs: number;
   /** Where in the 30 s preview the clip starts. */
   offsetSec: number;
+  buzzer: BuzzerState | null;
+}
+
+/** Quiz with a buzzer: the clip stops while someone answers and goes on if they were wrong. */
+export interface BuzzerState {
+  /** Who is answering right now. */
+  playerId: string | null;
+  /** Server timestamp (ms) until which they have to answer. */
+  until: number | null;
+  /** Spoken answers: who decides whether it was right. */
+  judgeId: string | null;
+  /** Players who are out for this round: they were wrong, or know the answer as the judge. */
+  lockedOut: string[];
+  /** How much of the clip had played when it last stopped. */
+  playedMs: number;
+  /** Server timestamp (ms) at which the clip (re)started; null while it is stopped. */
+  runningSince: number | null;
 }
 
 export interface PlayerResult {
@@ -99,6 +119,8 @@ export interface PlayerResult {
   /** The typed answer, when answers are typed. */
   text: string | null;
   correct: boolean;
+  /** Quiz with a buzzer: pressed the button and got to answer. */
+  buzzed: boolean;
   /** Total points of this round, including the streak bonus. */
   points: number;
   /** Part of `points` that came from the streak bonus. */
@@ -197,6 +219,8 @@ export interface PublicState {
   timelines: Record<string, TimelineCard[]>;
   /** Co-op mode: the state of the team. */
   coop: CoopState | null;
+  /** TV mode: a shared screen plays the music and shows the game, the players' devices stay silent. */
+  tv: { connected: boolean } | null;
   /** The group finished games are saved to; its secret id is not part of the state. */
   group: { name: string; tag: string } | null;
   /** Whether the finished game was saved. */
@@ -226,6 +250,9 @@ export type ClientMessage =
       joker?: boolean;
       elapsedMs: number;
     }
+  | { type: "buzz"; round: number; elapsedMs: number }
+  /** Spoken answers: the judge's decision. */
+  | { type: "judge"; round: number; correct: boolean }
   /** Co-op mode: the active player moved the song, without committing to it yet. */
   | { type: "place"; round: number; slot: number | null }
   /** Co-op mode: the host ends the game. */
@@ -237,6 +264,8 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: "pong"; t: number; serverNow: number }
   | { type: "placing"; round: number; slot: number | null }
+  /** Only to the judge of a spoken answer. */
+  | { type: "solution"; round: number; title: string; artist: string }
   | { type: "state"; state: PublicState };
 
 export const MAX_NAME_LENGTH = 20;
@@ -253,6 +282,8 @@ export function sanitizeSettings(raw: unknown, fallback: Settings): Settings {
   const pick = <T>(value: unknown, allowed: readonly T[], def: T): T =>
     allowed.includes(value as T) ? (value as T) : def;
 
+  const buzzer = typeof s.buzzer === "boolean" ? s.buzzer : fallback.buzzer;
+  const answerMode = pick(s.answerMode, ["choice", "text", "oral"] as const, fallback.answerMode);
   const sources = Array.isArray(s.sources) ? dedupeSources(s.sources.map(sanitizeSource)) : fallback.sources;
   return {
     gameMode: pick(s.gameMode, ["quiz", "timeline", "coop"] as const, fallback.gameMode),
@@ -261,7 +292,9 @@ export function sanitizeSettings(raw: unknown, fallback: Settings): Settings {
     clipSeconds: pick(s.clipSeconds, CLIP_OPTIONS, fallback.clipSeconds),
     difficulty: pick(s.difficulty, ["easy", "medium", "hard"] as const, fallback.difficulty),
     questionMode: pick(s.questionMode, ["artist", "title", "mixed"] as const, fallback.questionMode),
-    answerMode: pick(s.answerMode, ["choice", "text"] as const, fallback.answerMode),
+    // Spoken answers only work if one player at a time answers.
+    answerMode: answerMode === "oral" && !buzzer ? "choice" : answerMode,
+    buzzer,
     timelineGoal: pick(s.timelineGoal, TIMELINE_GOALS, fallback.timelineGoal),
     lives: pick(s.lives, LIVES_OPTIONS, fallback.lives),
   };

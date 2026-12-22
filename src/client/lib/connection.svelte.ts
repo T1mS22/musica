@@ -9,6 +9,10 @@ export class RoomConnection {
   state = $state<PublicState | null>(null);
   status = $state<"connecting" | "open" | "closed">("connecting");
 
+  /** Sent only to the judge of a spoken answer. */
+  solution = $state<{ round: number; title: string; artist: string } | null>(null);
+
+  /** Empty for a shared screen, which is not a player. */
   readonly playerId: string;
   private socket: PartySocket;
   /** serverTime - localTime, estimated from the ping with the lowest round trip. */
@@ -22,7 +26,7 @@ export class RoomConnection {
       host: location.host,
       party: "room",
       room: code,
-      query: () => ({ pid: playerId, name: getName() }),
+      query: () => (playerId ? { pid: playerId, name: getName() } : { role: "screen" }),
     });
     this.socket.addEventListener("open", () => {
       this.status = "open";
@@ -61,6 +65,8 @@ export class RoomConnection {
     const msg = JSON.parse(data) as ServerMessage;
     if (msg.type === "state") {
       this.state = msg.state;
+    } else if (msg.type === "solution") {
+      this.solution = { round: msg.round, title: msg.title, artist: msg.artist };
     } else if (msg.type === "placing") {
       if (this.state?.coop && this.state.round?.index === msg.round) this.state.coop.placing = msg.slot;
     } else if (msg.type === "pong") {

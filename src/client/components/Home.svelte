@@ -57,11 +57,12 @@
     </form>
   </div>
 
-  {#if groups.saved.length > 0}
-    <button class="self-center text-sm text-white/60 underline-offset-4 hover:text-white hover:underline" onclick={() => navigate("/stats")}>
-      📊 Statistik und Spielverlauf
-    </button>
-  {/if}
+  <div class="flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-white/60">
+    <button class="underline-offset-4 hover:text-white hover:underline" onclick={() => navigate("/tv")}>📺 TV-Modus</button>
+    {#if groups.saved.length > 0}
+      <button class="underline-offset-4 hover:text-white hover:underline" onclick={() => navigate("/stats")}>📊 Statistik und Spielverlauf</button>
+    {/if}
+  </div>
 
   <p class="text-center text-xs text-white/30">Musik-Vorschauen von Deezer</p>
 </main>

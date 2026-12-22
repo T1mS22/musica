@@ -266,7 +266,7 @@
           <p class="text-white/60">Song lädt …</p>
         {/if}
       {:else}
-        <Equalizer playing={!timeUp} />
+        {#if !game.tv}<Equalizer playing={!timeUp} />{/if}
         <h2 class="text-2xl font-extrabold">Wann kam der Song raus?</h2>
         {#if clipStart && !clipStart.audible && soundFixedKey !== key}
           <button
