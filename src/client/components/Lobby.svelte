@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { CLIP_OPTIONS, JOKER_COST, ROUND_OPTIONS, TIMELINE_GOALS, type PublicState, type Settings } from "../../shared/protocol";
+  import { CLIP_OPTIONS, JOKER_COST, LIVES_OPTIONS, ROUND_OPTIONS, TIMELINE_GOALS, type PublicState, type Settings } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
-  import { ANSWER_LABELS, DIFFICULTY_LABELS, GAME_MODE_LABELS, MODE_LABELS } from "../lib/labels";
+  import { ANSWER_LABELS, DIFFICULTY_LABELS, GAME_MODE_ICONS, GAME_MODE_LABELS, MODE_LABELS } from "../lib/labels";
   import PlayerList from "./PlayerList.svelte";
   import SourcePicker from "./SourcePicker.svelte";
 
@@ -20,7 +20,8 @@
   let draft = $state<Settings | null>(null);
   let draftTimer: ReturnType<typeof setTimeout> | undefined;
   const settings = $derived(draft ?? game.settings);
-  const timeline = $derived(settings.gameMode === "timeline");
+  /** Both modes with a timeline need songs with a known year and have no question settings. */
+  const timeline = $derived(settings.gameMode !== "quiz");
 
   function update(patch: Partial<Settings>) {
     draft = { ...settings, ...patch };
@@ -68,7 +69,7 @@
 
     <div>
       <p class="label">Spielmodus</p>
-      <div class="grid gap-2 sm:grid-cols-2">
+      <div class="grid gap-2 sm:grid-cols-3">
         {#each Object.entries(GAME_MODE_LABELS) as [mode, { label, hint }] (mode)}
           <button
             class="rounded-2xl border-2 px-4 py-3 text-left transition {settings.gameMode === mode
@@ -78,7 +79,7 @@
             disabled={!editable}
             onclick={() => update({ gameMode: mode as Settings["gameMode"] })}
           >
-            <span class="block text-lg font-bold">{mode === "timeline" ? "📅" : "🎤"} {label}</span>
+            <span class="block text-lg font-bold">{GAME_MODE_ICONS[mode as Settings["gameMode"]]} {label}</span>
             <span class="mt-0.5 block text-sm text-white/55">{hint}</span>
           </button>
         {/each}
@@ -93,7 +94,24 @@
     {/if}
 
     <div class="grid gap-6 sm:grid-cols-2">
-      {#if timeline}
+      {#if settings.gameMode === "coop"}
+        <div>
+          <p class="label">Leben</p>
+          <div class="flex flex-wrap gap-2">
+            {#each LIVES_OPTIONS as n (n)}
+              <button class="chip" class:chip-active={settings.lives === n} disabled={!editable} onclick={() => update({ lives: n })}>
+                {n === 0 ? "∞" : `${n} ❤️`}
+              </button>
+            {/each}
+          </div>
+          <p class="mt-2 text-sm text-white/45">
+            {settings.lives === 0
+              ? "Ohne Ende zum Üben, zählt nicht als Rekord."
+              : "Eine falsche Karte kostet ein Leben."}
+            Für {JOKER_COST} ⭐ rettet ein Joker die Karte.
+          </p>
+        </div>
+      {:else if timeline}
         <div>
           <p class="label">Ziel</p>
           <div class="flex flex-wrap gap-2">

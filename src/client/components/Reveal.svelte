@@ -1,22 +1,15 @@
 <script lang="ts">
-  import { REVEAL_MS, type PublicState, type RevealInfo } from "../../shared/protocol";
+  import { type PublicState, type RevealInfo } from "../../shared/protocol";
   import type { RoomConnection } from "../lib/connection.svelte";
   import { formatSeconds, OPTION_STYLES } from "../lib/labels";
+  import NextBar from "./NextBar.svelte";
 
   let { game, reveal, conn }: { game: PublicState; reveal: RevealInfo; conn: RoomConnection } = $props();
 
   const isHost = $derived(game.hostId === conn.playerId);
   const mine = $derived(reveal.results[conn.playerId]);
   const iAnswered = $derived(mine?.choice != null || !!mine?.text);
-  const isLast = $derived(reveal.last);
   const ranking = $derived([...game.players].sort((a, b) => b.score - a.score));
-
-  let now = $state(Date.now());
-  $effect(() => {
-    const id = setInterval(() => (now = Date.now()), 100);
-    return () => clearInterval(id);
-  });
-  const nextIn = $derived(Math.max(0, conn.toLocalTime(reveal.nextAt) - now));
 
   function pickersOf(index: number) {
     return game.players.filter((p) => reveal.results[p.id]?.choice === index);
@@ -136,16 +129,5 @@
     </ol>
   </section>
 
-  <div class="flex flex-col items-center gap-3">
-    <div class="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/10">
-      <div class="h-full rounded-full bg-white/40" style="width: {(nextIn / REVEAL_MS) * 100}%"></div>
-    </div>
-    {#if isHost}
-      <button class="btn-primary" onclick={() => conn.send({ type: "next" })}>
-        {isLast ? "Zum Endstand" : "Nächster Song"} →
-      </button>
-    {:else}
-      <p class="text-sm text-white/50">Gleich geht's weiter …</p>
-    {/if}
-  </div>
+  <NextBar {reveal} {conn} {isHost} />
 </div>

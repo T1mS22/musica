@@ -6,7 +6,13 @@ export const GAME_MODE_LABELS: Record<GameMode, { label: string; hint: string }>
     label: "Zeitstrahl",
     hint: "Jeden Song nach Erscheinungsjahr in deinen Zeitstrahl einordnen. Wer zuerst genug Karten hat, gewinnt.",
   },
+  coop: {
+    label: "Gemeinsam",
+    hint: "Alle bauen reihum an einem Zeitstrahl. Wie viele Karten schafft ihr, bevor die Leben weg sind?",
+  },
 };
+
+export const GAME_MODE_ICONS: Record<GameMode, string> = { quiz: "🎤", timeline: "📅", coop: "🤝" };
 
 export const DIFFICULTY_LABELS: Record<Difficulty, { label: string; hint: string }> = {
   easy: { label: "Leicht", hint: "Große Hits, Clip ab Anfang der Vorschau" },

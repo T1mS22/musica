@@ -3,6 +3,7 @@
  * runs the round timers and is the only place that knows the correct answers.
  */
 import { Server, type Connection, type ConnectionContext, type WSMessage } from "partyserver";
+import { nextInTurn, placeForTeam } from "../shared/coop";
 import {
   DEFAULT_SETTINGS,
   JOKER_COST,
@@ -10,6 +11,10 @@ import {
   sanitizeName,
   sanitizeSettings,
   type ClientMessage,
+  type CoopEnd,
+  type CoopReveal,
+  type CoopState,
+  type Guess,
   type Phase,
   type PlayerResult,
   type PublicState,
@@ -21,7 +26,7 @@ import {
 import { scoreAnswer } from "../shared/scoring";
 import { isTextAnswerCorrect, MAX_TEXT_ANSWER_LENGTH } from "../shared/text";
 import { insertCard, isCorrectSlot, type TimelineCard } from "../shared/timeline";
-import { prepareRounds, prepareTimeline, SetupError, toCard, type PreparedRound } from "./game-setup";
+import { prepareRounds, prepareTimeline, SetupError, TimelineDeck, toCard, type PreparedRound } from "./game-setup";
 import { freshPreview } from "./preview";
 
 /** Time between announcing a round and the clip starting, so every client can preload the audio. */
@@ -30,6 +35,14 @@ const LEAD_MS = 3000;
 const GRACE_MS = 2000;
 /** Short pause once everyone has answered, so the last click is visible. */
 const ALL_ANSWERED_DELAY_MS = 700;
+/** Co-op mode: once the song is placed, the others have this long to finish typing its name. */
+const COOP_CLOSING_MS = 6000;
+/** Co-op mode: songs loaded at the start, and when and how many are loaded during the game. */
+const COOP_FIRST_SONGS = 10;
+const COOP_REFILL_BELOW = 6;
+const COOP_REFILL_SONGS = 10;
+/** Co-op mode: fewer songs than this are not worth a game. */
+const COOP_MIN_SONGS = 6;
 
 interface Player {
   id: string;
@@ -69,6 +82,10 @@ export class Room extends Server<Env> {
   private rounds: PreparedRound[] = [];
   /** Timeline mode: start cards left for players who join during the game. */
   private startCards: TimelineCard[] = [];
+  /** Co-op mode: the team, and the songs still to come. */
+  private coop: CoopState | null = null;
+  private deck: TimelineDeck | null = null;
+  private refill: Promise<void> | null = null;
   private roundIndex = -1;
   private round: RoundInfo | null = null;
   private answers = new Map<string, Answer>();
@@ -126,7 +143,14 @@ export class Room extends Server<Env> {
       this.players.clear();
       return;
     }
-    if (this.phase === "playing") this.maybeEndRoundEarly();
+    if (this.phase === "playing") {
+      // The song goes to the next player if the one whose turn it is leaves before placing it.
+      if (this.coop?.activeId === player.id && !this.answers.has(player.id)) {
+        this.coop = { ...this.coop, activeId: this.nextActive(player.id), placing: null };
+        if (this.coop.activeId) this.answers.delete(this.coop.activeId);
+      }
+      this.maybeEndRoundEarly();
+    }
     this.broadcastState();
   }
 
@@ -170,8 +194,14 @@ export class Room extends Server<Env> {
       case "answer":
         this.handleAnswer(player, msg);
         return;
+      case "place":
+        this.handlePlace(player, msg);
+        return;
+      case "endGame":
+        if (isHost && this.coop && (this.phase === "playing" || this.phase === "reveal")) this.finishGame("host");
+        return;
       case "next":
-        if (isHost && this.phase === "reveal") this.advance();
+        if (isHost && this.phase === "reveal") await this.advance();
         return;
       default:
         return;
@@ -189,18 +219,41 @@ export class Room extends Server<Env> {
     this.round = null;
     this.reveal = null;
     this.history = [];
+    this.clearTeam();
     for (const p of this.players.values()) this.resetPlayer(p);
     // Players who left during the last game are dropped now.
     for (const [id, p] of this.players) if (p.connections.size === 0) this.players.delete(id);
     this.broadcastState();
 
+    const onProgress = (text: string) => {
+      if (token !== this.gameToken) return;
+      this.message = { kind: "info", text };
+      this.broadcastState();
+    };
+
     try {
-      if (this.settings.gameMode === "timeline") {
-        const setup = await prepareTimeline(this.settings, this.players.size, (text) => {
-          if (token !== this.gameToken) return;
-          this.message = { kind: "info", text };
-          this.broadcastState();
-        });
+      if (this.settings.gameMode === "coop") {
+        const deck = await TimelineDeck.load(this.settings);
+        const [first, ...rounds] = await deck.take(COOP_FIRST_SONGS + 1, onProgress);
+        if (token !== this.gameToken) return;
+        if (rounds.length < COOP_MIN_SONGS) {
+          throw new SetupError(
+            "Zu wenige Songs mit gesichertem Erscheinungsjahr. Nimm eine Kategorie dazu, z. B. ein Jahrzehnt.",
+          );
+        }
+        this.deck = deck;
+        this.rounds = rounds;
+        this.coop = {
+          cards: [toCard(first.track, first.year ?? 0)],
+          tokens: 0,
+          lives: this.settings.lives || null,
+          activeId: null,
+          placing: null,
+          closesAt: null,
+          ended: null,
+        };
+      } else if (this.settings.gameMode === "timeline") {
+        const setup = await prepareTimeline(this.settings, this.players.size, onProgress);
         if (token !== this.gameToken) return;
         this.rounds = setup.rounds;
         this.startCards = setup.startCards;
@@ -230,11 +283,14 @@ export class Room extends Server<Env> {
     this.answers.clear();
     this.reveal = null;
     this.phase = "playing";
-    const timeline = this.settings.gameMode === "timeline";
+    const timeline = this.settings.gameMode !== "quiz";
+    if (this.coop) {
+      this.coop = { ...this.coop, activeId: this.nextActive(this.coop.activeId), placing: null, closesAt: null };
+    }
     this.round = {
       mode: this.settings.gameMode,
       index,
-      total: this.rounds.length,
+      total: this.coop ? 0 : this.rounds.length,
       kind: prepared.question.kind,
       answerMode: timeline ? "text" : this.settings.answerMode,
       options: prepared.question.options,
@@ -256,10 +312,15 @@ export class Room extends Server<Env> {
     let slot: number | null = null;
     let joker = false;
     let guess: Answer["guess"] = null;
-    if (round.mode === "timeline") {
-      if (!Number.isInteger(msg.slot) || msg.slot! < 0 || msg.slot! > player.cards.length) return;
-      slot = msg.slot!;
-      joker = msg.joker === true && player.tokens >= JOKER_COST;
+    if (round.mode !== "quiz") {
+      // In co-op mode only the player whose turn it is places the song; the others may name it.
+      const places = !this.coop || this.coop.activeId === player.id;
+      if (places) {
+        const cards = this.coop?.cards ?? player.cards;
+        if (!Number.isInteger(msg.slot) || msg.slot! < 0 || msg.slot! > cards.length) return;
+        slot = msg.slot!;
+        joker = msg.joker === true && (this.coop?.tokens ?? player.tokens) >= JOKER_COST;
+      }
       const artist = typeof msg.artist === "string" ? cleanText(msg.artist) : "";
       const title = typeof msg.title === "string" ? cleanText(msg.title) : "";
       if (artist || title) guess = { artist, title };
@@ -279,8 +340,26 @@ export class Room extends Server<Env> {
     const clientElapsed = Number.isFinite(msg.elapsedMs) ? msg.elapsedMs : serverElapsed;
     const elapsedMs = Math.round(Math.min(Math.max(clientElapsed, 0), serverElapsed, round.clipMs));
     this.answers.set(player.id, { choice, text, guess, slot, joker, elapsedMs });
+    if (this.coop?.activeId === player.id) {
+      const roundEnd = round.startAt + round.clipMs + GRACE_MS;
+      const closesAt = Math.min(Date.now() + COOP_CLOSING_MS, roundEnd);
+      this.coop = { ...this.coop, placing: slot, closesAt };
+      this.setTimer(() => this.endRound(), closesAt - Date.now());
+    }
     this.broadcastState();
     this.maybeEndRoundEarly();
+  }
+
+  /** Co-op mode: shows everyone where the active player holds the song. */
+  private handlePlace(player: Player, msg: Extract<ClientMessage, { type: "place" }>) {
+    const round = this.round;
+    if (!this.coop || this.phase !== "playing" || !round || msg.round !== round.index) return;
+    if (this.coop.activeId !== player.id || this.answers.has(player.id)) return;
+    const slot = msg.slot;
+    if (slot !== null && (!Number.isInteger(slot) || slot < 0 || slot > this.coop.cards.length)) return;
+    this.coop = { ...this.coop, placing: slot };
+    // Sent on its own: the full state would be a lot of data for every step of a drag.
+    this.broadcast(JSON.stringify({ type: "placing", round: round.index, slot } satisfies ServerMessage));
   }
 
   private maybeEndRoundEarly() {
@@ -307,8 +386,12 @@ export class Room extends Server<Env> {
     // Fetched while the answer is shown, so the next round starts right away with a valid link.
     void this.refreshPreview(this.roundIndex + 1);
 
-    const results =
-      round.mode === "timeline" ? this.scoreTimelineRound(prepared) : this.scoreQuizRound(round, prepared);
+    let coop: CoopReveal | null = null;
+    let results: Record<string, PlayerResult>;
+    if (round.mode === "coop") ({ results, coop } = this.scoreCoopRound(prepared));
+    else if (round.mode === "timeline") results = this.scoreTimelineRound(prepared);
+    else results = this.scoreQuizRound(round, prepared);
+    this.refillDeck();
     const { track } = prepared;
     const goalReached = [...this.players.values()].some((p) => p.cards.length >= this.settings.timelineGoal);
     this.reveal = {
@@ -322,12 +405,15 @@ export class Room extends Server<Env> {
       track: { id: track.id, title: track.title, artist: track.artist, album: track.album, cover: track.cover, link: track.link },
       year: prepared.year,
       results,
-      last: round.index + 1 >= this.rounds.length || (round.mode === "timeline" && goalReached),
+      coop,
+      last: this.coop
+        ? this.coop.lives === 0 || (!this.refill && round.index + 1 >= this.rounds.length)
+        : round.index + 1 >= this.rounds.length || (round.mode === "timeline" && goalReached),
       nextAt: Date.now() + REVEAL_MS,
     };
     this.history.push(this.reveal);
     this.phase = "reveal";
-    this.setTimer(() => this.advance(), REVEAL_MS);
+    this.setTimer(() => void this.advance(), REVEAL_MS);
     this.broadcastState();
   }
 
@@ -377,15 +463,7 @@ export class Room extends Server<Env> {
       const joker = slot !== null && !!answer?.joker && player.tokens >= JOKER_COST;
       if (joker) player.tokens -= JOKER_COST;
       if (slot !== null && (correct || joker)) player.cards = insertCard(player.cards, card, slot);
-      const typed = answer?.guess;
-      const guess = typed
-        ? {
-            ...typed,
-            artistCorrect: !!typed.artist && isTextAnswerCorrect(typed.artist, prepared.guess?.artists ?? []),
-            titleCorrect: !!typed.title && isTextAnswerCorrect(typed.title, prepared.guess?.titles ?? []),
-          }
-        : null;
-      const guessCorrect = !!guess?.artistCorrect && !!guess.titleCorrect;
+      const { guess, guessCorrect } = checkGuess(answer?.guess, prepared);
       // Only a correctly placed card earns the bonus point; a joker does not count as placed right.
       const star = correct && guessCorrect;
       if (star) player.tokens += 1;
@@ -407,22 +485,92 @@ export class Room extends Server<Env> {
     return results;
   }
 
-  private advance() {
-    if (this.phase !== "reveal") return;
-    if (!this.reveal?.last) {
-      this.startRound(this.roundIndex + 1);
-    } else {
-      this.clearTimer();
-      this.phase = "finished";
-      this.round = null;
-      this.broadcastState();
+  /** Co-op mode: one placement for the whole team; anyone's correct guess earns the bonus point. */
+  private scoreCoopRound(prepared: PreparedRound): { results: Record<string, PlayerResult>; coop: CoopReveal } {
+    const team = this.coop!;
+    const activeAnswer = team.activeId ? this.answers.get(team.activeId) : undefined;
+    // A song that was put somewhere but never confirmed counts where it is.
+    const slot = activeAnswer?.slot ?? team.placing;
+    const guesses = new Map(
+      [...this.players.keys()].map((id) => [id, checkGuess(this.answers.get(id)?.guess, prepared)] as const),
+    );
+    const named = [...guesses.values()].some((g) => g.guessCorrect);
+    const placed = placeForTeam(team, toCard(prepared.track, prepared.year ?? 0), {
+      slot,
+      joker: !!activeAnswer?.joker,
+      named,
+    });
+    const { correct, joker, star, lostLife } = placed;
+    this.coop = { ...team, cards: placed.cards, tokens: placed.tokens, lives: placed.lives, closesAt: null };
+
+    const results: Record<string, PlayerResult> = {};
+    for (const [id, { guess, guessCorrect }] of guesses) {
+      const active = id === team.activeId;
+      results[id] = {
+        choice: null,
+        text: null,
+        correct: active && correct,
+        points: 0,
+        bonus: 0,
+        elapsedMs: this.answers.get(id)?.elapsedMs ?? null,
+        slot: active ? slot : null,
+        joker: active && joker,
+        guess,
+        guessCorrect,
+        star: star && guessCorrect,
+      };
     }
+    return { results, coop: { activeId: team.activeId, slot, correct, joker, star, lostLife } };
+  }
+
+  /** Co-op mode: loads more songs in the background before they run out. */
+  private refillDeck() {
+    const { deck } = this;
+    if (!deck || deck.empty || this.refill) return;
+    if (this.rounds.length - (this.roundIndex + 1) >= COOP_REFILL_BELOW) return;
+    const refill = deck
+      .take(COOP_REFILL_SONGS)
+      .then((more) => {
+        if (this.deck === deck) this.rounds.push(...more);
+      })
+      .catch((err) => console.error("Loading more songs failed", err))
+      .finally(() => {
+        if (this.refill === refill) this.refill = null;
+      });
+    this.refill = refill;
+  }
+
+  private async advance() {
+    if (this.phase !== "reveal") return;
+    if (this.reveal?.last) {
+      this.finishGame(this.coop?.lives === 0 ? "lives" : "songs");
+      return;
+    }
+    const next = this.roundIndex + 1;
+    if (!this.rounds[next] && this.refill) {
+      const token = this.gameToken;
+      await this.refill;
+      await this.refreshPreview(next);
+      if (token !== this.gameToken || this.phase !== "reveal" || this.roundIndex + 1 !== next) return;
+    }
+    if (this.rounds[next]) this.startRound(next);
+    else this.finishGame("songs");
+  }
+
+  private finishGame(end: CoopEnd) {
+    this.clearTimer();
+    this.phase = "finished";
+    this.round = null;
+    this.reveal = null;
+    if (this.coop) this.coop = { ...this.coop, activeId: null, placing: null, closesAt: null, ended: end };
+    this.broadcastState();
   }
 
   private resetToLobby() {
     this.gameToken++;
     this.clearTimer();
     this.phase = "lobby";
+    this.clearTeam();
     this.rounds = [];
     this.startCards = [];
     this.roundIndex = -1;
@@ -435,6 +583,19 @@ export class Room extends Server<Env> {
       if (p.connections.size === 0) this.players.delete(id);
       this.resetPlayer(p);
     }
+  }
+
+  private clearTeam() {
+    this.coop = null;
+    this.deck = null;
+    this.refill = null;
+  }
+
+  private nextActive(last: string | null): string | null {
+    const order = [...this.players.values()]
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map((p) => ({ id: p.id, connected: p.connections.size > 0 }));
+    return nextInTurn(order, last);
   }
 
   private resetPlayer(p: Player) {
@@ -497,9 +658,10 @@ export class Room extends Server<Env> {
       settings: this.settings,
       round: this.phase === "playing" ? this.round : null,
       reveal: this.phase === "reveal" ? this.reveal : null,
-      history: this.history,
+      history: this.phase === "finished" ? this.history : [],
       timelines:
         this.settings.gameMode === "timeline" ? Object.fromEntries([...this.players.values()].map((p) => [p.id, p.cards])) : {},
+      coop: this.coop,
       message: this.message,
     };
   }
@@ -512,6 +674,14 @@ export class Room extends Server<Env> {
   private send(conn: Connection, msg: ServerMessage) {
     conn.send(JSON.stringify(msg));
   }
+}
+
+/** Compares the typed artist and title with the song. */
+function checkGuess(typed: Answer["guess"] | undefined, prepared: PreparedRound): { guess: Guess | null; guessCorrect: boolean } {
+  if (!typed) return { guess: null, guessCorrect: false };
+  const artistCorrect = !!typed.artist && isTextAnswerCorrect(typed.artist, prepared.guess?.artists ?? []);
+  const titleCorrect = !!typed.title && isTextAnswerCorrect(typed.title, prepared.guess?.titles ?? []);
+  return { guess: { ...typed, artistCorrect, titleCorrect }, guessCorrect: artistCorrect && titleCorrect };
 }
 
 function cleanText(raw: string): string {

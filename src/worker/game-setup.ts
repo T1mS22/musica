@@ -185,19 +185,60 @@ export async function prepareTimeline(
     );
   }
   const roundCount = Math.min(maxRounds, dated.length - playerCount);
-  const rounds = await mapLimit(
-    dated.slice(0, roundCount).map((d, i) => ({ ...d, i })),
-    4,
-    async ({ track, year, i }) => {
-      const contributors = await loadContributors(track);
-      const guess = { artists: [track.artist, ...contributors], titles: [track.title, track.fullTitle] };
-      const offsetSec = pickOffset(settings.difficulty, settings.clipSeconds, rng);
-      const question: Question = { kind: "artist", options: [], correctIndex: -1, accepted: [], offsetSec };
-      return { order: i, round: { track, question, year, guess } };
-    },
-  );
+  const rounds = await prepareTimelineRounds(dated.slice(0, roundCount), settings, rng);
   const startCards = dated.slice(roundCount).map(({ track, year }) => toCard(track, year));
-  return { rounds: rounds.sort((a, b) => a.order - b.order).map((r) => r.round), startCards };
+  return { rounds, startCards };
+}
+
+function prepareTimelineRounds(songs: { track: QuizTrack; year: number }[], settings: Settings, rng: Rng) {
+  return mapLimit(songs, 4, async ({ track, year }): Promise<PreparedRound> => {
+    const contributors = await loadContributors(track);
+    const guess = { artists: [track.artist, ...contributors], titles: [track.title, track.fullTitle] };
+    const offsetSec = pickOffset(settings.difficulty, settings.clipSeconds, rng);
+    return { track, question: { kind: "artist", options: [], correctIndex: -1, accepted: [], offsetSec }, year, guess };
+  });
+}
+
+/** Songs for a game without a fixed length: handed out in batches, never the same one twice. */
+export class TimelineDeck {
+  private used = new Set<string>();
+  /** No songs left beyond the ones already handed out. */
+  empty = false;
+
+  private constructor(
+    private settings: Settings,
+    private sources: LoadedSource[],
+    private rng: Rng,
+  ) {}
+
+  static async load(settings: Settings, rng: Rng = Math.random): Promise<TimelineDeck> {
+    return new TimelineDeck(settings, await loadSources(settings), rng);
+  }
+
+  /** Up to `count` more songs; fewer only if the sources have no others. */
+  async take(count: number, onProgress: (text: string) => void = () => {}): Promise<PreparedRound[]> {
+    const share = Math.ceil(count / this.sources.length);
+    const isNew = (t: QuizTrack) => !this.used.has(songKey(t));
+    const dated = () => this.sources.map((s) => s.tracks.filter((t) => (knownYear(t) ?? 0) > 0));
+    const countSongs = (groups: QuizTrack[][]) => new Set(groups.flat().filter(isNew).map(songKey)).size;
+
+    if (countSongs(dated()) < count * 1.5) {
+      const unknown = this.sources.flatMap((s) => s.tracks.filter((t) => isNew(t) && knownYear(t) === undefined));
+      if (unknown.length > 0) {
+        onProgress("Erscheinungsjahre werden nachgeschlagen …");
+        await lookupYears(shuffle(unknown, this.rng).slice(0, MAX_LIVE_LOOKUPS), Date.now() + LIVE_YEAR_BUDGET_MS);
+      }
+    }
+
+    // The chosen difficulty first; once those songs are used up, all the others.
+    const all = dated();
+    const band = all.map((tracks) => filterByDifficulty(tracks, this.settings.difficulty, share));
+    const groups = (countSongs(band) >= count ? band : all).map((tracks) => tracks.filter(isNew));
+    const picked = pickTracksMixed(groups, count, this.rng).map(({ track }) => ({ track, year: knownYear(track)! }));
+    for (const { track } of picked) this.used.add(songKey(track));
+    if (picked.length < count) this.empty = true;
+    return prepareTimelineRounds(picked, this.settings, this.rng);
+  }
 }
 
 export function toCard(track: QuizTrack, year: number): TimelineCard {

@@ -3,6 +3,8 @@
   import { player, type ClipStart } from "../lib/audio";
   import { RoomConnection } from "../lib/connection.svelte";
   import { getPlayerId, navigate, session } from "../lib/session.svelte";
+  import CoopFinished from "./CoopFinished.svelte";
+  import CoopReveal from "./CoopReveal.svelte";
   import Finished from "./Finished.svelte";
   import JoinGate from "./JoinGate.svelte";
   import Lobby from "./Lobby.svelte";
@@ -69,7 +71,7 @@
   <!-- Timeline games use the extra width of large screens for the cards. -->
   <div
     class="mx-auto flex min-h-dvh flex-col px-4 pb-10 sm:px-6
-      {conn?.state && conn.state.phase !== 'lobby' && conn.state.phase !== 'loading' && conn.state.settings.gameMode === 'timeline'
+      {conn?.state && conn.state.phase !== 'lobby' && conn.state.phase !== 'loading' && conn.state.settings.gameMode !== 'quiz'
       ? 'max-w-7xl'
       : 'max-w-5xl'}"
   >
@@ -97,19 +99,23 @@
     {:else if conn.state.phase === "lobby" || conn.state.phase === "loading"}
       <Lobby game={conn.state} {conn} />
     {:else if conn.state.phase === "playing" && conn.state.round}
-      {#if conn.state.round.mode === "timeline"}
+      {#if conn.state.round.mode !== "quiz"}
         <TimelineRound game={conn.state} round={conn.state.round} {conn} {clipStart} />
       {:else}
         <Round game={conn.state} round={conn.state.round} {conn} {clipStart} />
       {/if}
     {:else if conn.state.phase === "reveal" && conn.state.reveal}
-      {#if conn.state.reveal.mode === "timeline"}
+      {#if conn.state.coop && conn.state.reveal.coop}
+        <CoopReveal game={conn.state} coop={conn.state.coop} reveal={conn.state.reveal} placement={conn.state.reveal.coop} {conn} />
+      {:else if conn.state.reveal.mode === "timeline"}
         <TimelineReveal game={conn.state} reveal={conn.state.reveal} {conn} />
       {:else}
         <Reveal game={conn.state} reveal={conn.state.reveal} {conn} />
       {/if}
     {:else if conn.state.phase === "finished"}
-      {#if conn.state.settings.gameMode === "timeline"}
+      {#if conn.state.coop}
+        <CoopFinished game={conn.state} coop={conn.state.coop} {conn} />
+      {:else if conn.state.settings.gameMode === "timeline"}
         <TimelineFinished game={conn.state} {conn} />
       {:else}
         <Finished game={conn.state} {conn} />

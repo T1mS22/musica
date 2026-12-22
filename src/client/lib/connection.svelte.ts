@@ -61,6 +61,8 @@ export class RoomConnection {
     const msg = JSON.parse(data) as ServerMessage;
     if (msg.type === "state") {
       this.state = msg.state;
+    } else if (msg.type === "placing") {
+      if (this.state?.coop && this.state.round?.index === msg.round) this.state.coop.placing = msg.slot;
     } else if (msg.type === "pong") {
       const now = Date.now();
       const rtt = now - msg.t;

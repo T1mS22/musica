@@ -12,8 +12,8 @@ export type QuestionKind = "artist" | "title";
 export type Difficulty = "easy" | "medium" | "hard";
 /** Pick one of four options, or type the answer. */
 export type AnswerMode = "choice" | "text";
-/** The classic quiz, or placing songs on a timeline by release year. */
-export type GameMode = "quiz" | "timeline";
+/** The classic quiz, placing songs on your own timeline by release year, or one timeline for everybody. */
+export type GameMode = "quiz" | "timeline" | "coop";
 
 export type Source =
   | { kind: "preset"; presetId: string; name: string }
@@ -31,6 +31,8 @@ export interface Settings {
   answerMode: AnswerMode;
   /** Timeline mode: whoever first has this many cards wins. */
   timelineGoal: number;
+  /** Co-op mode: wrong cards until the game ends; 0 = unlimited (does not count as a record). */
+  lives: number;
 }
 
 export const ROUND_OPTIONS = [5, 10, 15, 20] as const;
@@ -42,6 +44,7 @@ export const REVEAL_MS = 9000;
 export const MAX_SOURCES = 8;
 
 export const TIMELINE_GOALS = [5, 8, 10, 12] as const;
+export const LIVES_OPTIONS = [1, 3, 5, 0] as const;
 /** Bonus points a joker costs: the song stays in the timeline even if placed wrong. */
 export const JOKER_COST = 2;
 
@@ -54,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   questionMode: "mixed",
   answerMode: "choice",
   timelineGoal: 10,
+  lives: 3,
 };
 
 export type Phase = "lobby" | "loading" | "playing" | "reveal" | "finished";
@@ -141,10 +145,40 @@ export interface RevealInfo {
   /** Timeline mode: the song's original release year. */
   year: number | null;
   results: Record<string, PlayerResult>;
+  /** Co-op mode: what the player whose turn it was did with the song. */
+  coop: CoopReveal | null;
   /** Whether the game ends after this round. */
   last: boolean;
   /** Server timestamp (ms) at which the next round starts automatically. */
   nextAt: number;
+}
+
+export interface CoopReveal {
+  activeId: string | null;
+  slot: number | null;
+  correct: boolean;
+  joker: boolean;
+  /** The team earned a bonus point. */
+  star: boolean;
+  lostLife: boolean;
+}
+
+/** Why a co-op game ended: no lives left, every song played, or the host stopped it. */
+export type CoopEnd = "lives" | "songs" | "host";
+
+export interface CoopState {
+  /** The timeline everybody builds, oldest song first. */
+  cards: TimelineCard[];
+  tokens: number;
+  /** null = unlimited. */
+  lives: number | null;
+  /** Whose turn it is to place the song. */
+  activeId: string | null;
+  /** Where that player currently holds the song, shown live to everyone else. */
+  placing: number | null;
+  /** Set once the song is placed: server timestamp (ms) until which the others can still name it. */
+  closesAt: number | null;
+  ended: CoopEnd | null;
 }
 
 export interface PublicState {
@@ -155,9 +189,12 @@ export interface PublicState {
   settings: Settings;
   round: RoundInfo | null;
   reveal: RevealInfo | null;
+  /** All rounds so far; only sent once the game is over. */
   history: RevealInfo[];
   /** Timeline mode: every player's timeline, oldest song first. */
   timelines: Record<string, TimelineCard[]>;
+  /** Co-op mode: the state of the team. */
+  coop: CoopState | null;
   /** Loading or error message shown in the lobby. */
   message: { kind: "info" | "error"; text: string } | null;
 }
@@ -181,12 +218,17 @@ export type ClientMessage =
       joker?: boolean;
       elapsedMs: number;
     }
+  /** Co-op mode: the active player moved the song, without committing to it yet. */
+  | { type: "place"; round: number; slot: number | null }
+  /** Co-op mode: the host ends the game. */
+  | { type: "endGame" }
   | { type: "next" }
   | { type: "rematch" }
   | { type: "toLobby" };
 
 export type ServerMessage =
   | { type: "pong"; t: number; serverNow: number }
+  | { type: "placing"; round: number; slot: number | null }
   | { type: "state"; state: PublicState };
 
 export const MAX_NAME_LENGTH = 20;
@@ -205,7 +247,7 @@ export function sanitizeSettings(raw: unknown, fallback: Settings): Settings {
 
   const sources = Array.isArray(s.sources) ? dedupeSources(s.sources.map(sanitizeSource)) : fallback.sources;
   return {
-    gameMode: pick(s.gameMode, ["quiz", "timeline"] as const, fallback.gameMode),
+    gameMode: pick(s.gameMode, ["quiz", "timeline", "coop"] as const, fallback.gameMode),
     sources: sources.slice(0, MAX_SOURCES),
     rounds: pick(s.rounds, ROUND_OPTIONS, fallback.rounds),
     clipSeconds: pick(s.clipSeconds, CLIP_OPTIONS, fallback.clipSeconds),
@@ -213,6 +255,7 @@ export function sanitizeSettings(raw: unknown, fallback: Settings): Settings {
     questionMode: pick(s.questionMode, ["artist", "title", "mixed"] as const, fallback.questionMode),
     answerMode: pick(s.answerMode, ["choice", "text"] as const, fallback.answerMode),
     timelineGoal: pick(s.timelineGoal, TIMELINE_GOALS, fallback.timelineGoal),
+    lives: pick(s.lives, LIVES_OPTIONS, fallback.lives),
   };
 }
 
