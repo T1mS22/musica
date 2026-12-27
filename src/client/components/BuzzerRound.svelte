@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BuzzerState, PublicState, RoundInfo } from "../../shared/protocol";
-  import { basePoints, streakMultiplier } from "../../shared/scoring";
+  import { basePoints, streakBonus } from "../../shared/scoring";
   import { MAX_TEXT_ANSWER_LENGTH } from "../../shared/text";
   import { player, type ClipStart } from "../lib/audio";
   import { clipElapsed } from "../lib/clip.svelte";
@@ -45,7 +45,7 @@
   const elapsed = $derived(clipElapsed(buzzer, clipStart, conn, now));
   const remaining = $derived(Math.max(0, 1 - elapsed / round.clipMs));
   const answerLeft = $derived(buzzer.until ? Math.max(0, Math.ceil((conn.toLocalTime(buzzer.until) - now) / 1000)) : 0);
-  const potential = $derived(Math.round(basePoints(elapsed, round.clipMs) * streakMultiplier(me?.streak ?? 0)));
+  const potential = $derived(Math.round(basePoints(elapsed, round.clipMs)) + streakBonus(me?.streak ?? 0));
   const canBuzz = $derived(
     started && !out && buzzer.playerId === null && buzzer.runningSince !== null && now >= conn.toLocalTime(buzzer.runningSince) && pressed !== stretch,
   );

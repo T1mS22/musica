@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PublicState, RoundInfo } from "../../shared/protocol";
-  import { basePoints, streakMultiplier } from "../../shared/scoring";
+  import { basePoints, streakBonus } from "../../shared/scoring";
   import { MAX_TEXT_ANSWER_LENGTH } from "../../shared/text";
   import { player, type ClipStart } from "../lib/audio";
   import type { RoomConnection } from "../lib/connection.svelte";
@@ -39,7 +39,7 @@
   const started = $derived(clipStart !== null);
   const elapsed = $derived(clipStart ? Math.max(0, now - clipStart.startedAt) : 0);
   const remaining = $derived(Math.max(0, 1 - elapsed / round.clipMs));
-  const potential = $derived(Math.round(basePoints(elapsed, round.clipMs) * streakMultiplier(me?.streak ?? 0)));
+  const potential = $derived(Math.round(basePoints(elapsed, round.clipMs)) + streakBonus(me?.streak ?? 0));
   const timeUp = $derived(started && elapsed >= round.clipMs);
 
   function answer(choice: number) {
@@ -81,7 +81,7 @@
     </span>
     {#if (me?.streak ?? 0) >= 1}
       <span class="animate-pop rounded-xl bg-amber-400/15 px-3 py-1.5 text-sm font-semibold text-amber-200">
-        🔥 {me?.streak} richtig in Folge · +{Math.round((streakMultiplier(me?.streak ?? 0) - 1) * 100)} %
+        🔥 {me?.streak} richtig in Folge{streakBonus(me?.streak ?? 0) ? ` · +${streakBonus(me?.streak ?? 0)}` : ""}
       </span>
     {/if}
   </div>

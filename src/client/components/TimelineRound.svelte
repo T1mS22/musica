@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { JOKER_COST, type PublicState, type RoundInfo, type TimelineCard } from "../../shared/protocol";
+  import { JOKER_COST, type PublicState, type RoundInfo } from "../../shared/protocol";
   import { MAX_TEXT_ANSWER_LENGTH } from "../../shared/text";
   import { player, type ClipStart } from "../lib/audio";
+  import { coopColumns } from "../lib/timeline";
   import type { RoomConnection } from "../lib/connection.svelte";
   import Equalizer from "./Equalizer.svelte";
   import Lives from "./Lives.svelte";
@@ -100,27 +101,34 @@
     if (closesIn !== null && closesIn < 800 && !locked && !places) submit();
   });
 
-  // ---- dragging: the slot follows the pointer, measured against the centers of the placed cards ----
+  // ---- placing: the cards never move; a click or a drag picks the gap closest to the pointer ----
 
   let list = $state<HTMLOListElement | null>(null);
   let dragging = $state(false);
+  /** The gap a click would pick right now (mouse only). */
+  let hoverSlot = $state<number | null>(null);
 
   function slotAt(x: number, y: number): number {
     const rects = [...(list?.querySelectorAll<HTMLElement>("[data-card]") ?? [])].map((el) => el.getBoundingClientRect());
-    // Wide screens lay the cards out in rows from left to right: a card comes before the pointer if
-    // its row is above, or if it is in the pointer's row and left of it.
-    if (list && getComputedStyle(list).flexDirection === "row") {
-      return rects.filter((r) => r.bottom < y || (r.top <= y && r.left + r.width / 2 < x)).length;
+    if (!list || rects.length === 0) return 0;
+    if (getComputedStyle(list).gridTemplateColumns.split(" ").length === 1) {
+      return rects.filter((r) => r.top + r.height / 2 < y).length;
     }
-    return rects.filter((r) => r.top + r.height / 2 < y).length;
+    // Several rows: take the row closest to the pointer, then the cards left of the pointer in it.
+    const distance = (r: DOMRect) => Math.max(r.top - y, y - r.bottom, 0);
+    const rowTop = rects.reduce((best, r) => (distance(r) < distance(best) ? r : best)).top;
+    return rects.filter((r) => r.top < rowTop - 1 || (Math.abs(r.top - rowTop) <= 1 && r.left + r.width / 2 < x)).length;
   }
 
   function startDrag(e: PointerEvent) {
     if (!movable || e.button > 0) return;
     e.preventDefault();
     dragging = true;
+    hoverSlot = null;
     const move = (ev: PointerEvent) => {
-      setSlot(slotAt(ev.clientX, ev.clientY));
+      // Picking the song up is not placing it yet: wait until the pointer reaches the timeline.
+      const box = list?.getBoundingClientRect();
+      if (box && ev.clientY >= box.top - 12) setSlot(slotAt(ev.clientX, ev.clientY));
       // Scroll along when dragging near the edge of the screen.
       if (ev.clientY < 70) window.scrollBy(0, -14);
       else if (ev.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
@@ -134,34 +142,26 @@
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
-    if (slot !== null) move(e);
   }
 
   function nudge(delta: number) {
-    if (slot === null || !movable) return;
-    setSlot(Math.min(Math.max(slot + delta, 0), cards.length));
+    if (!movable) return;
+    setSlot(slot === null ? Math.floor(cards.length / 2) : Math.min(Math.max(slot + delta, 0), cards.length));
   }
 
-  /** With many cards the tiles shrink to stay in one row on wide screens, so they need smaller type. */
-  const tight = $derived(cards.length >= 6);
-  /** Width of the first gap on wide screens: tiles (8rem) and gaps (2rem) shrink in proportion. */
-  const gapWidth = $derived(`min(2rem, ${(200 / (cards.length * 8 + (cards.length + 1) * 2)).toFixed(3)}%)`);
+  function onKey(e: KeyboardEvent) {
+    if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    nudge(e.key === "ArrowLeft" ? -1 : 1);
+  }
 
-  /** Too many cards for one readable row: wide screens then use several rows of equal columns. */
-  const wrapped = $derived(cards.length > 11);
-
-  type Item = { kind: "gap"; slot: number } | { kind: "card"; card: TimelineCard } | { kind: "new" };
-  const items = $derived.by(() => {
-    const out: (Item & { key: string })[] = [];
-    for (let i = 0; i <= cards.length; i++) {
-      out.push(slot === i ? { kind: "new", key: "new" } : { kind: "gap", slot: i, key: `gap-${i}` });
-      if (i < cards.length) out.push({ kind: "card", card: cards[i], key: `card-${cards[i].id}` });
-    }
-    return out;
-  });
+  /** Phones: a list with few cards, small tiles in rows of four with many, so all of them stay in view. */
+  const many = $derived(cards.length >= 8);
 
   const placedBetween = $derived.by(() => {
     if (slot === null) return "";
+    if (cards.length === 0) return "als erste Karte";
     const before = cards[slot - 1]?.year;
     const after = cards[slot]?.year;
     if (before === undefined && after === undefined) return "";
@@ -171,66 +171,31 @@
   });
 </script>
 
-{#snippet newCard(placed: boolean)}
-  <div
-    class="flex touch-none items-center gap-3 rounded-2xl border-2 border-dashed px-3 py-2 select-none
-      lg:h-full lg:min-h-36 lg:w-full lg:flex-col lg:justify-center lg:gap-1 lg:text-center {placed && tight ? 'lg:px-1' : 'lg:px-2'}
-      {!movable ? 'border-white/30 bg-white/10' : 'cursor-grab border-pink-400 bg-pink-500/15 shadow-lg shadow-pink-500/20'}
-      {dragging ? 'cursor-grabbing ring-2 ring-pink-300' : ''}"
-    onpointerdown={startDrag}
-    role="group"
-    aria-label="Neuer Song"
-  >
-    <span class="w-16 shrink-0 text-center text-3xl font-black text-pink-300 lg:w-auto">?</span>
-    <span class="min-w-0 flex-1 lg:w-full lg:flex-none">
-      <span class="block font-semibold {placed && tight ? 'lg:text-xs xl:text-sm' : ''}">{locked && places ? "Eingeordnet" : "Dieser Song"}</span>
-      <span class="block text-sm text-white/55 {placed && tight ? 'lg:text-xs' : ''}">
-        {placed
-          ? placedBetween || "hier"
-          : places
-            ? `Zieh mich in ${coop ? "den" : "deinen"} Zeitstrahl`
-            : `${activeName} ordnet ein …`}
-      </span>
-    </span>
-    {#if placed && movable}
-      <span class="flex flex-col lg:flex-row lg:gap-1">
-        <button
-          class="rounded-lg px-2 lg:px-1.5 text-white/70 hover:bg-white/10 disabled:opacity-30"
-          aria-label="Früher einordnen"
-          disabled={slot === 0}
-          onpointerdown={(e) => e.stopPropagation()}
-          onclick={() => nudge(-1)}><span class="lg:hidden">▲</span><span class="hidden lg:inline">◀</span></button
-        >
-        <button
-          class="rounded-lg px-2 lg:px-1.5 text-white/70 hover:bg-white/10 disabled:opacity-30"
-          aria-label="Später einordnen"
-          disabled={slot === cards.length}
-          onpointerdown={(e) => e.stopPropagation()}
-          onclick={() => nudge(1)}><span class="lg:hidden">▼</span><span class="hidden lg:inline">▶</span></button
-        >
-      </span>
-    {:else if movable}
-      <span class="text-xl text-white/40" aria-hidden="true">⠿</span>
-    {/if}
-  </div>
-{/snippet}
+<svelte:window onkeydown={onKey} />
 
-{#snippet gap(at: number)}
-  {#if movable}
-    <button
-      class="group flex h-7 w-full items-center gap-2 px-2 text-xs text-white/35 transition hover:text-pink-200 focus-visible:text-pink-200
-        {wrapped ? 'lg:h-full' : 'lg:h-auto'} lg:w-full lg:flex-col lg:gap-1 lg:px-0 lg:py-2
-        {dragging ? 'pointer-events-none' : ''}"
-      aria-label="Hier einordnen"
-      onclick={() => setSlot(at)}
-    >
-      <span class="h-0.5 flex-1 rounded bg-white/10 group-hover:bg-pink-400/60 lg:h-auto lg:w-0.5"></span>
-      <span class="lg:hidden">＋ hier</span><span class="hidden text-base lg:inline">＋</span>
-      <span class="h-0.5 flex-1 rounded bg-white/10 group-hover:bg-pink-400/60 lg:h-auto lg:w-0.5"></span>
-    </button>
-  {:else}
-    <div class="h-2 lg:h-auto"></div>
-  {/if}
+<!-- Half of the marker for a gap; the card on the other side of the gap draws the other half. The "?"
+     sits on the card after the gap. At the end of a row both cards show the gap. -->
+{#snippet marker(side: "before" | "after", badge: boolean, preview: boolean)}
+  <span
+    aria-hidden="true"
+    class="pointer-events-none absolute z-10 rounded-full {preview ? 'bg-pink-400/40' : 'bg-pink-400 shadow-lg shadow-pink-500/60'}
+      {many ? 'inset-y-0 w-1.5' : 'inset-x-0 h-1.5 lg:inset-x-auto lg:inset-y-0 lg:h-auto lg:w-1.5'}
+      {side === 'before'
+      ? many
+        ? '-left-[7px] lg:-left-[11px]'
+        : '-top-[7px] lg:top-0 lg:-left-[11px]'
+      : many
+        ? '-right-[7px] lg:-right-[11px]'
+        : '-bottom-[7px] lg:-right-[11px] lg:bottom-0'}"
+  >
+    {#if badge && !preview}
+      <span
+        class="absolute left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-pink-500 font-black text-white ring-[#0b0920]
+          lg:top-1/2 lg:h-8 lg:w-8 lg:text-lg lg:ring-4 {many ? 'top-0 h-5 w-5 text-xs ring-2' : 'top-1/2 h-8 w-8 text-lg ring-4'}"
+        >?</span
+      >
+    {/if}
+  </span>
 {/snippet}
 
 <div class="flex flex-1 flex-col gap-5">
@@ -302,48 +267,71 @@
       <p class="label">
         {coop ? "Euer Zeitstrahl" : "Dein Zeitstrahl"}
         <span class="font-normal normal-case text-white/40"
-          >· älteste <span class="lg:hidden">oben</span><span class="hidden lg:inline">links</span></span
+          >· älteste <span class="lg:hidden">{many ? "oben links" : "oben"}</span><span class="hidden lg:inline">links</span></span
         >
       </p>
-      {#if slot === null}
-        <!-- On wide screens indented by the width of a gap, so it hangs above the first card. -->
-        <div class="mb-3 lg:ml-[var(--gap)] lg:w-32" style="--gap: {gapWidth}">{@render newCard(false)}</div>
-      {/if}
-      {#if wrapped}
-        <!-- Every card carries the gap before it, so the columns stay aligned across the rows. -->
-        <ol bind:this={list} class="flex flex-col lg:grid lg:grid-flow-row lg:grid-cols-10 lg:gap-y-3">
-          {#each cards as card, i (card.id)}
-            {#if slot === i}
-              <li class="py-1 lg:min-w-0 lg:py-0 lg:pl-6">{@render newCard(true)}</li>
-            {/if}
-            <li class="lg:flex lg:min-w-0">
-              <div class="lg:w-6 lg:shrink-0">{#if slot !== i}{@render gap(i)}{/if}</div>
-              <div data-card class="py-1 lg:w-full lg:min-w-0 lg:py-0"><TimelineCardView {card} fill /></div>
-            </li>
-          {/each}
-          <li class="lg:flex">
-            {#if slot === cards.length}
-              <div class="py-1 lg:w-full lg:min-w-0 lg:py-0 lg:pl-6">{@render newCard(true)}</div>
+      <!-- Always the same height and always in view, so nothing moves while placing. -->
+      <div
+        class="sticky top-2 z-20 mb-4 flex h-16 items-center gap-2 rounded-2xl border-2 border-dashed px-2 backdrop-blur-md sm:gap-3 sm:px-3
+          {movable ? 'border-pink-400 bg-[#2a1033]/90' : 'border-white/25 bg-[#1b1930]/90'}"
+      >
+        <div
+          class="flex min-w-0 flex-1 items-center gap-2 self-stretch select-none sm:gap-3
+            {movable ? `touch-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'}` : ''}"
+          onpointerdown={startDrag}
+          role="group"
+          aria-label="Neuer Song"
+        >
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pink-500 text-2xl font-black text-white">?</span>
+          <span class="line-clamp-2 min-w-0 leading-tight font-semibold" aria-live="polite">
+            {#if slot !== null}
+              {locked && places ? "Eingeordnet " : ""}{placedBetween}
+            {:else if places}
+              <span class="lg:hidden">Tipp an, wo der Song hingehört</span>
+              <span class="hidden lg:inline">Klick an die Stelle, wo der Song hingehört, oder zieh ihn dorthin</span>
             {:else}
-              <div class="lg:w-6">{@render gap(cards.length)}</div>
+              {activeName} ordnet ein …
             {/if}
+          </span>
+        </div>
+        {#if movable}
+          <button
+            type="button"
+            class="btn-secondary h-11 w-11 shrink-0 p-0"
+            aria-label="Früher einordnen"
+            disabled={slot === 0}
+            onclick={() => nudge(-1)}>◀</button
+          >
+          <button
+            type="button"
+            class="btn-secondary h-11 w-11 shrink-0 p-0"
+            aria-label="Später einordnen"
+            disabled={slot === cards.length}
+            onclick={() => nudge(1)}>▶</button
+          >
+        {/if}
+      </div>
+      <!-- Mouse and touch shortcut; the buttons above and the arrow keys do the same. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+      <ol
+        bind:this={list}
+        class="grid gap-2 select-none lg:grid-cols-[repeat(var(--cols),minmax(0,1fr))] lg:gap-4 {many ? 'grid-cols-4' : 'grid-cols-1'}
+          {movable ? 'cursor-pointer' : ''}"
+        style="--cols: {coopColumns(cards.length)}"
+        onclick={(e) => movable && setSlot(slotAt(e.clientX, e.clientY))}
+        onpointermove={(e) => (hoverSlot = movable && !dragging && e.pointerType === "mouse" ? slotAt(e.clientX, e.clientY) : null)}
+        onpointerleave={() => (hoverSlot = null)}
+      >
+        {#each cards as card, i (card.id)}
+          <li data-card class="relative min-w-0">
+            {#if slot === i}{@render marker("before", true, false)}
+            {:else if hoverSlot === i}{@render marker("before", false, true)}{/if}
+            <TimelineCardView {card} fill mini={many} />
+            {#if slot === i + 1}{@render marker("after", i === cards.length - 1, false)}
+            {:else if hoverSlot === i + 1}{@render marker("after", false, true)}{/if}
           </li>
-        </ol>
-      {:else}
-        <ol bind:this={list} class="flex flex-col lg:flex-row lg:items-stretch">
-          {#each items as item (item.key)}
-            <li class="lg:flex lg:min-w-0 {item.kind !== 'gap' ? 'lg:basis-32' : movable ? 'lg:basis-8' : 'lg:basis-2'}">
-              {#if item.kind === "card"}
-                <div data-card class="py-1 lg:w-full lg:min-w-0 lg:py-0"><TimelineCardView card={item.card} fill={tight} /></div>
-              {:else if item.kind === "new"}
-                <div class="py-1 lg:w-full lg:min-w-0 lg:py-0">{@render newCard(true)}</div>
-              {:else}
-                {@render gap(item.slot)}
-              {/if}
-            </li>
-          {/each}
-        </ol>
-      {/if}
+        {/each}
+      </ol>
     </section>
 
     <form class="card flex flex-col gap-3 lg:col-start-2 lg:row-start-1" onsubmit={submit}>

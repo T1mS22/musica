@@ -60,7 +60,7 @@ Stand: 14.12.2026 – Läuft auf songquiz.t-s.dev: das Quiz (Auswahl oder Freite
 ### Punkte
 - Richtige Antwort: **1000 Punkte**, sinken linear über die Cliplänge auf mindestens **100**.
 - Falsche oder keine Antwort: 0.
-- **Serienbonus:** +10 % pro richtiger Antwort am Stück (höchstens +50 %). Nach jeder Runde wird der Bonus getrennt angezeigt, sonst wirkt eine langsamere Antwort mit mehr Punkten wie ein Fehler.
+- **Serienbonus:** ab der dritten richtigen Antwort am Stück **fest +50 Punkte** pro Song. Der Bonus wächst nicht (früher bis +50 %): Wer mal danebenliegt, konnte sonst kaum noch aufholen. Nach jeder Runde wird der Bonus getrennt angezeigt, sonst wirkt eine langsamere Antwort mit mehr Punkten wie ein Fehler.
 - Die Antwortzeit wird ab dem lokalen Abspielstart des Clips gemessen. Fair genug für Freunde, gegen Schummeln ist das nicht abgesichert.
 
 ### Schwierigkeit
@@ -154,7 +154,7 @@ Weitere technische Details:
 ### Version 4: Spielmodus „Zeitstrahl“ ✅
 - In der Lobby wählbar: **Quiz** oder **Zeitstrahl**. Der Name ist bewusst eigenständig, die Spielidee (Songs nach Jahr ordnen) ist frei, „Hitster“ als Name nicht.
 - Alle spielen gleichzeitig, jeder baut seinen **eigenen Zeitstrahl**. Jeder startet mit einer offenen Karte (Jahr, Titel, Interpret).
-- Pro Runde läuft ein Song. Man zieht ihn in die passende Lücke (oder tippt auf „＋ hier“, ▲/▼ zum Feinschieben). Richtig eingeordnet: Die Karte bleibt. Falsch: Sie ist weg.
+- Pro Runde läuft ein Song. Man klickt oder tippt einfach an die passende Stelle (die nächstgelegene Lücke wird markiert) oder zieht das „?“ dorthin; feinschieben geht mit ◀/▶ oder den Pfeiltasten. Die Karten selbst bewegen sich dabei nie, sonst geht bei vielen Karten der nächste Klick daneben. Auf dem Handy werden die Karten ab 8 Stück zu kleinen Kacheln, vier pro Reihe. Richtig eingeordnet: Die Karte bleibt. Falsch: Sie ist weg.
 - Songs aus **demselben Jahr** dürfen davor oder dahinter liegen.
 - **Bonus:** Zwei optionale Felder, erst Titel, dann Interpret (Enter springt vom Titel zum Interpreten, danach legt Enter fest). Nur wenn **beides** stimmt und die Karte richtig liegt, gibt es +1 ⭐ (eine per Joker gerettete Karte zählt nicht). Gleiche Toleranz wie beim Freitext. Zwei Felder statt einem, weil sich „Interpret – Titel“ in einem Feld nicht sicher trennen lässt (Leerzeichen und Bindestriche stecken oft in Namen und Titeln selbst).
 - **Joker für 2 ⭐:** Vor dem Festlegen einsetzen, dann bleibt die Karte auch bei falscher Position (sie wird an die richtige Stelle sortiert). Die Kosten fallen an, sobald er eingesetzt ist.
